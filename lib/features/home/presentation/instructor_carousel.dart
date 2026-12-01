@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:skillsikka/features/instructors/data/instructor_api.dart';
 import 'package:skillsikka/features/instructors/presentation/instructor_profile.dart';
 
 class InstructorCarousel extends StatefulWidget {
-  const InstructorCarousel({super.key});
+  const InstructorCarousel({super.key, this.instructors});
+
+  /// The live list, up to four. Null keeps the designed four portraits, which
+  /// is what the layout test measures.
+  final List<PublicInstructor>? instructors;
 
   @override
   State<InstructorCarousel> createState() => _InstructorCarouselState();
@@ -12,29 +17,49 @@ class InstructorCarousel extends StatefulWidget {
 class _InstructorCarouselState extends State<InstructorCarousel> {
   int _selectedIndex = 0;
 
-  static const _instructors = [
-    (
+  List<_CarouselInstructor> get _shown {
+    final live = widget.instructors;
+    if (live != null) {
+      return [
+        for (final instructor in live.take(4))
+          _CarouselInstructor(
+            id: instructor.id,
+            image: instructor.photoUrl,
+            network: instructor.photoUrl.startsWith('http'),
+            name: instructor.name,
+            specialty: instructor.specialty,
+            students: instructor.studentsLabel,
+            courses: instructor.coursesLabel,
+            preview: instructor,
+          ),
+      ];
+    }
+    return _fallback;
+  }
+
+  static const _fallback = <_CarouselInstructor>[
+    _CarouselInstructor(
       image: 'instructor.png',
       name: 'Shuvanga Karki',
       specialty: 'Adobe Certified Instructor',
       students: '915,213 students',
       courses: '40 courses',
     ),
-    (
+    _CarouselInstructor(
       image: 'instructor2.png',
       name: 'Dr. Sarah Pakhrin',
       specialty: 'PhD in Pure Mathematics',
       students: '124,500 students',
       courses: '12 courses',
     ),
-    (
+    _CarouselInstructor(
       image: 'instructor3.png',
       name: 'Alexa Thapa',
       specialty: 'Senior Python Developer',
       students: '89,200 students',
       courses: '8 courses',
     ),
-    (
+    _CarouselInstructor(
       image: 'instructor4.png',
       name: 'Anush Shrestha',
       specialty: 'Senior Front-End Lead',
@@ -52,38 +77,50 @@ class _InstructorCarouselState extends State<InstructorCarousel> {
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 34),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final usableWidth = constraints.maxWidth - 32;
-          final narrowWidth = usableWidth * 45.43 / (178 + 3 * 45.43);
-          final wideWidth = usableWidth - 3 * narrowWidth;
+          final count = _shown.length;
+          if (count == 0) return const SizedBox(height: 165);
+          final selected = _selectedIndex.clamp(0, count - 1);
+          final gaps = count <= 1 ? 0.0 : 16 + 8.0 * (count - 2);
+          final narrowCount = count - 1;
+          final cardsWidth = constraints.maxWidth - gaps;
+          final unit = 178 + narrowCount * 45.43;
+          final narrowWidth = narrowCount == 0
+              ? 0.0
+              : cardsWidth * 45.43 / unit;
+          final wideWidth = cardsWidth - narrowCount * narrowWidth;
           return SizedBox(
             height: 165,
             child: Row(
               children: [
-                for (var index = 0; index < _instructors.length; index++) ...[
+                for (var index = 0; index < _shown.length; index++) ...[
                   if (index > 0) SizedBox(width: index == 1 ? 16 : 8),
                   AnimatedContainer(
                     key: ValueKey('instructor-card-$index'),
                     duration: duration,
                     curve: Curves.easeInOutCubic,
-                    width: index == _selectedIndex ? wideWidth : narrowWidth,
+                    width: index == selected ? wideWidth : narrowWidth,
                     height: 165,
                     child: Semantics(
                       button: true,
-                      selected: index == _selectedIndex,
-                      label: 'Select ${_instructors[index].name}',
+                      selected: index == selected,
+                      label: 'Select ${_shown[index].name}',
                       child: Material(
                         borderRadius: BorderRadius.circular(8),
                         clipBehavior: Clip.antiAlias,
                         child: InkWell(
                           onTap: () {
-                            if (_selectedIndex != index) {
+                            if (selected != index) {
                               setState(() => _selectedIndex = index);
                               return;
                             }
 
+                            final person = _shown[index];
                             Navigator.of(context).push(
                               MaterialPageRoute(
-                                builder: (_) => const InstructorProfilePage(),
+                                builder: (_) => InstructorProfilePage(
+                                  instructorId: person.id,
+                                  preview: person.preview,
+                                ),
                               ),
                             );
                           },
@@ -91,12 +128,14 @@ class _InstructorCarouselState extends State<InstructorCarousel> {
                             fit: StackFit.expand,
                             children: [
                               Ink.image(
-                                image: AssetImage(
-                                  'assets/figma/homescreen/${_instructors[index].image}',
-                                ),
+                                image: _shown[index].network
+                                    ? NetworkImage(_shown[index].image)
+                                    : AssetImage(
+                                        'assets/figma/homescreen/${_shown[index].image}',
+                                      ),
                                 fit: BoxFit.cover,
                               ),
-                              if (index == _selectedIndex)
+                              if (index == selected)
                                 IgnorePointer(
                                   child: ClipRect(
                                     child: OverflowBox(
@@ -123,7 +162,7 @@ class _InstructorCarouselState extends State<InstructorCarousel> {
   }
 
   Widget _details(int index) {
-    final instructor = _instructors[index];
+    final instructor = _shown[index];
     return Container(
       alignment: Alignment.bottomLeft,
       decoration: const BoxDecoration(
@@ -169,4 +208,26 @@ class _InstructorCarouselState extends State<InstructorCarousel> {
       ),
     );
   }
+}
+
+class _CarouselInstructor {
+  const _CarouselInstructor({
+    required this.image,
+    required this.name,
+    required this.specialty,
+    required this.students,
+    required this.courses,
+    this.id,
+    this.network = false,
+    this.preview,
+  });
+
+  final int? id;
+  final String image;
+  final bool network;
+  final String name;
+  final String specialty;
+  final String students;
+  final String courses;
+  final PublicInstructor? preview;
 }

@@ -6,11 +6,13 @@ import 'package:skillsikka/core/network/session.dart';
 import 'package:skillsikka/core/routing/app_router.dart';
 import 'package:skillsikka/features/auth/data/auth_repository.dart';
 import 'package:skillsikka/features/books/data/book_api.dart';
+import 'package:skillsikka/features/instructors/data/instructor_api.dart';
 import 'package:skillsikka/features/books/data/catalogue_book.dart';
 import 'package:skillsikka/features/bootcamp/data/bootcamp.dart';
 import 'package:skillsikka/features/bootcamp/data/bootcamp_api.dart';
 import 'package:skillsikka/features/courses/data/course_api.dart';
 import 'package:skillsikka/features/events/data/event_page.dart';
+import 'package:skillsikka/features/home/data/advertisement_api.dart';
 import 'package:skillsikka/features/events/data/events_providers.dart';
 import 'package:skillsikka/features/learning/data/learning_api.dart';
 import 'package:skillsikka/features/learning/data/my_learning.dart';
@@ -75,6 +77,12 @@ void main() {
         homePremiumCoursesProvider.overrideWith((ref) async => const []),
         homeRecommendedBooksProvider.overrideWith(
           (ref) async => const <CatalogueBook>[],
+        ),
+        topInstructorsProvider.overrideWith(
+          (ref) async => const <PublicInstructor>[],
+        ),
+        homeAdvertisementsProvider.overrideWith(
+          (ref) async => const <Advertisement>[],
         ),
         skillCatalogueProvider.overrideWith((ref) async => const []),
         myLearningProvider.overrideWith((ref) async => const MyLearning()),

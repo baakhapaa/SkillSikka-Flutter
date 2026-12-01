@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:skillsikka/app.dart';
 import 'package:skillsikka/features/books/data/book_api.dart';
+import 'package:skillsikka/features/instructors/data/instructor_api.dart';
 import 'package:skillsikka/features/books/data/catalogue_book.dart';
 import 'package:skillsikka/features/learning/data/learning_api.dart';
 import 'package:skillsikka/features/bootcamp/data/bootcamp.dart';
@@ -20,6 +21,7 @@ import 'package:skillsikka/features/learning/data/my_learning.dart';
 import 'package:skillsikka/core/network/session.dart';
 import 'package:skillsikka/core/network/session_store.dart';
 import 'package:skillsikka/features/auth/data/auth_repository.dart';
+import 'package:skillsikka/features/home/data/advertisement_api.dart';
 
 void main() {
   /// The screens here are laid out for fonts `flutter test` cannot fetch, so the
@@ -83,6 +85,12 @@ void main() {
         homePremiumCoursesProvider.overrideWith((ref) async => const []),
         homeRecommendedBooksProvider.overrideWith(
           (ref) async => const <CatalogueBook>[],
+        ),
+        topInstructorsProvider.overrideWith(
+          (ref) async => const <PublicInstructor>[],
+        ),
+        homeAdvertisementsProvider.overrideWith(
+          (ref) async => const <Advertisement>[],
         ),
         skillCatalogueProvider.overrideWith((ref) async => const []),
       ],

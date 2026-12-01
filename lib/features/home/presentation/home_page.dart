@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'instructor_carousel.dart';
+import 'package:skillsikka/features/instructors/data/instructor_api.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
@@ -33,6 +34,7 @@ import 'package:skillsikka/features/notification/presentation/notification_page.
 import 'package:skillsikka/features/bootcamp/data/bootcamp.dart';
 import 'package:skillsikka/features/bootcamp/data/bootcamp_api.dart';
 import 'package:skillsikka/features/bootcamp/presentation/bootcamp_page.dart';
+import 'package:skillsikka/features/home/data/advertisement_api.dart';
 
 const _cream = Color(0xFFFAF9F6);
 const _ink = Color(0xFF282828);
@@ -49,11 +51,8 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage>
     with SingleTickerProviderStateMixin {
-  late final PageController _promoController;
   late final AnimationController _heroController;
   late final ScrollController _bootcampController;
-  Timer? _promoTimer;
-  int _activePromoIndex = 0;
   int _selectedClassIndex = 0;
   final List<GlobalKey> _classChipKeys = List<GlobalKey>.generate(
     6,
@@ -80,54 +79,6 @@ class _HomePageState extends State<HomePage>
   static const double _bootcampCardWidth = 311;
   static const double _bootcampCardGap = 8;
   static const double _bootcampCardStep = _bootcampCardWidth + _bootcampCardGap;
-
-  static const _promoSlides = <_PromoSlide>[
-    _PromoSlide(
-      eyebrow: 'WELCOME',
-      headline: 'BACK TO',
-      subhead: 'SCHOOL',
-      badge: 'SUPER SALE',
-      offer: 'DISC UP TO 50% OFF',
-      colors: [Color(0xFF0D47A1), Color(0xFF1976D2), Color(0xFF1565C0)],
-      image: 'assets/figma/homescreen/ads1.png',
-    ),
-    _PromoSlide(
-      eyebrow: 'MUST-HAVES',
-      headline: 'STATIONERY',
-      subhead: 'ESSENTIALS',
-      badge: 'FEATURED DEALS',
-      offer: 'BUY 2 GET 1 FREE',
-      colors: [Color(0xFF1B5E20), Color(0xFF4CAF50), Color(0xFF2E7D32)],
-      image: 'assets/figma/homescreen/ads2.png',
-    ),
-    _PromoSlide(
-      eyebrow: 'GET READY',
-      headline: 'NEW SEMESTER',
-      subhead: 'DEALS',
-      badge: 'STARTER PACK',
-      offer: 'STARTING FROM Rs.9.99',
-      colors: [Color(0xFFE65100), Color(0xFFFF9800), Color(0xFFF57C00)],
-      image: 'assets/figma/homescreen/ads3.png',
-    ),
-    _PromoSlide(
-      eyebrow: 'NEW STYLE',
-      headline: 'BAGS',
-      subhead: 'COLLECTION',
-      badge: 'PREMIUM QUALITY',
-      offer: 'SAVE UP TO 40% OFF',
-      colors: [Color(0xFF4A148C), Color(0xFF9C27B0), Color(0xFF7B1FA2)],
-      image: 'assets/figma/homescreen/ads4.png',
-    ),
-    _PromoSlide(
-      eyebrow: 'GET CREATIVE',
-      headline: 'ART & CRAFT',
-      subhead: 'SUPPLIES',
-      badge: 'CREATIVE SALE',
-      offer: 'FLAT 30% DISCOUNT',
-      colors: [Color(0xFF004D40), Color(0xFF009688), Color(0xFF00796B)],
-      image: 'assets/figma/homescreen/ads1.png',
-    ),
-  ];
 
   // X-ordered slot layouts for the weighted flow: far-left narrow, left mid,
   // center front, right mid, far-right narrow.
@@ -222,24 +173,12 @@ class _HomePageState extends State<HomePage>
   @override
   void initState() {
     super.initState();
-    _promoController = PageController();
     _bootcampController = ScrollController()..addListener(_onBootcampScroll);
     _heroController = AnimationController.unbounded(vsync: this, value: 2);
-    _promoTimer = Timer.periodic(const Duration(seconds: 4), (_) {
-      if (!_promoController.hasClients) return;
-      final nextPage = (_activePromoIndex + 1) % _promoSlides.length;
-      _promoController.animateToPage(
-        nextPage,
-        duration: const Duration(milliseconds: 500),
-        curve: Curves.easeOutCubic,
-      );
-    });
   }
 
   @override
   void dispose() {
-    _promoTimer?.cancel();
-    _promoController.dispose();
     _bootcampController.dispose();
     _heroController.dispose();
     super.dispose();
@@ -289,7 +228,7 @@ class _HomePageState extends State<HomePage>
                   const SizedBox(height: 24),
                   _buildCoursesSection(),
                   const SizedBox(height: 24),
-                  _buildPromoBanner(),
+                  const _HomePromoBanner(),
                   const SizedBox(height: 24),
                   _buildTopInstructors(),
                   const SizedBox(height: 24),
@@ -1264,157 +1203,6 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  Widget _buildPromoBanner() {
-    return Column(
-      children: [
-        SizedBox(
-          height: 195,
-          child: PageView.builder(
-            controller: _promoController,
-            itemCount: _promoSlides.length,
-            onPageChanged: (index) => setState(() => _activePromoIndex = index),
-            itemBuilder: (context, index) {
-              final slide = _promoSlides[index];
-              return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: slide.colors,
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                    ),
-                    child: Stack(
-                      children: [
-                        Positioned(
-                          right: -20,
-                          bottom: -20,
-                          child: Image.asset(
-                            slide.image,
-                            width: 180,
-                            height: 180,
-                            errorBuilder: (c, e, s) => const SizedBox(),
-                          ),
-                        ),
-                        Positioned(
-                          right: -30,
-                          bottom: -40,
-                          child: Container(
-                            width: 138,
-                            height: 138,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Colors.white.withValues(alpha: 0.13),
-                            ),
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.all(20),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                slide.eyebrow,
-                                style: GoogleFonts.inter(
-                                  color: Colors.white,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              Text(
-                                slide.headline,
-                                style: GoogleFonts.inter(
-                                  color: const Color(0xFFFFF176),
-                                  fontSize: 26,
-                                  fontWeight: FontWeight.w900,
-                                  shadows: const [
-                                    Shadow(
-                                      offset: Offset(1, 2),
-                                      color: Color(0x66000000),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Text(
-                                slide.subhead,
-                                style: GoogleFonts.inter(
-                                  color: Colors.white,
-                                  fontSize: 28,
-                                  fontWeight: FontWeight.w900,
-                                  shadows: const [
-                                    Shadow(
-                                      offset: Offset(1, 2),
-                                      color: Color(0x66000000),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFFFD54F),
-                                  borderRadius: BorderRadius.circular(100),
-                                ),
-                                child: Text(
-                                  slide.badge,
-                                  style: GoogleFonts.inter(
-                                    color: Colors.black,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                slide.offer,
-                                style: GoogleFonts.inter(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        const SizedBox(height: 8),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: List.generate(
-            _promoSlides.length,
-            (index) => AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
-              margin: const EdgeInsets.symmetric(horizontal: 3),
-              width: index == _activePromoIndex ? 18 : 6,
-              height: 6,
-              decoration: BoxDecoration(
-                color: index == _activePromoIndex
-                    ? _yellow
-                    : const Color(0xFFD6D3D1),
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _buildTopInstructors() {
     return ColoredBox(
       color: const Color(0xFFF8F9FC),
@@ -1459,7 +1247,22 @@ class _HomePageState extends State<HomePage>
               ),
             ),
           ),
-          const InstructorCarousel(),
+          Consumer(
+            builder: (context, ref, _) {
+              return ref
+                  .watch(topInstructorsProvider)
+                  .when(
+                    loading: () => const SizedBox(height: 215),
+                    error: (_, _) => const SizedBox.shrink(),
+                    data: (instructors) {
+                      if (instructors.isEmpty) return const SizedBox.shrink();
+                      return InstructorCarousel(
+                        instructors: instructors.take(4).toList(),
+                      );
+                    },
+                  );
+            },
+          ),
         ],
       ),
     );
@@ -1964,11 +1767,12 @@ class _HomePageState extends State<HomePage>
                   Row(
                     children: [
                       ClipOval(
-                        child: Image.asset(
-                          _bookFaces[index % _bookFaces.length],
+                        child: BookCoverImage(
+                          image: book.authorPhotoUrl.trim().isEmpty
+                              ? _bookFaces[index % _bookFaces.length]
+                              : book.authorPhotoUrl,
                           width: 20,
                           height: 20,
-                          fit: BoxFit.cover,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -1981,15 +1785,9 @@ class _HomePageState extends State<HomePage>
                         ),
                       ),
                       const Spacer(),
-                      const Icon(
-                        Icons.star,
-                        color: Color(0xFFFBBF24),
-                        size: 12,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        book.ratingLabel,
-                        style: GoogleFonts.figtree(
+                      BookRatingStar(
+                        rating: book.rating,
+                        numberStyle: GoogleFonts.figtree(
                           fontSize: 10,
                           fontWeight: FontWeight.w700,
                         ),
@@ -2449,24 +2247,167 @@ class _HomePageState extends State<HomePage>
   }
 }
 
-class _PromoSlide {
-  const _PromoSlide({
-    required this.eyebrow,
-    required this.headline,
-    required this.subhead,
-    required this.badge,
-    required this.offer,
-    required this.colors,
-    required this.image,
-  });
+/// The home advertisement strip. The picture is the banner the backend stored;
+/// the old sale copy is not drawn on top of it.
+class _HomePromoBanner extends ConsumerWidget {
+  const _HomePromoBanner();
 
-  final String eyebrow;
-  final String headline;
-  final String subhead;
-  final String badge;
-  final String offer;
-  final List<Color> colors;
-  final String image;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ref
+        .watch(homeAdvertisementsProvider)
+        .when(
+          loading: () => const _PromoPlaceholder(),
+          error: (_, _) => const SizedBox.shrink(),
+          data: (banners) {
+            if (banners.isEmpty) return const SizedBox.shrink();
+            return _HomePromoCarousel(banners: banners);
+          },
+        );
+  }
+}
+
+class _PromoPlaceholder extends StatelessWidget {
+  const _PromoPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.symmetric(horizontal: 16),
+      child: SizedBox(
+        height: 195,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Color(0xFFE7E5E4),
+            borderRadius: BorderRadius.all(Radius.circular(16)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HomePromoCarousel extends ConsumerStatefulWidget {
+  const _HomePromoCarousel({required this.banners});
+
+  final List<Advertisement> banners;
+
+  @override
+  ConsumerState<_HomePromoCarousel> createState() => _HomePromoCarouselState();
+}
+
+class _HomePromoCarouselState extends ConsumerState<_HomePromoCarousel> {
+  late final PageController _controller;
+  Timer? _timer;
+  int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = PageController();
+    _armTimer();
+  }
+
+  @override
+  void didUpdateWidget(covariant _HomePromoCarousel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.banners.length == widget.banners.length) return;
+    _timer?.cancel();
+    _timer = null;
+    if (_index >= widget.banners.length) {
+      _index = 0;
+      if (_controller.hasClients) _controller.jumpToPage(0);
+    }
+    _armTimer();
+  }
+
+  /// One slide has nothing to advance. The timer stays off so a test that
+  /// mounts Home with no banners does not leave a periodic timer behind.
+  void _armTimer() {
+    final count = widget.banners.length;
+    if (count < 2) return;
+    _timer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!mounted || !_controller.hasClients) return;
+      final next = (_index + 1) % widget.banners.length;
+      _controller.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 500),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open(Uri uri) {
+    return ref.read(advertisementLauncherProvider)(uri);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final banners = widget.banners;
+    return Column(
+      children: [
+        SizedBox(
+          height: 195,
+          child: PageView.builder(
+            key: const Key('home-ad-carousel'),
+            controller: _controller,
+            itemCount: banners.length,
+            onPageChanged: (index) => setState(() => _index = index),
+            itemBuilder: (context, index) {
+              final banner = banners[index];
+              final link = banner.link;
+              final slide = ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: CourseImage(
+                  banner.imageUrl,
+                  fit: BoxFit.cover,
+                  width: double.infinity,
+                  height: 195,
+                ),
+              );
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Semantics(
+                  label: banner.title.isEmpty ? 'Advertisement' : banner.title,
+                  button: link != null,
+                  child: link == null
+                      ? slide
+                      : GestureDetector(onTap: () => _open(link), child: slide),
+                ),
+              );
+            },
+          ),
+        ),
+        if (banners.length > 1) ...[
+          const SizedBox(height: 8),
+          Row(
+            key: const Key('home-ad-dots'),
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var index = 0; index < banners.length; index++)
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  width: index == _index ? 18 : 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: index == _index ? _yellow : const Color(0xFFD6D3D1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
 }
 
 class _HeroCardLayout {

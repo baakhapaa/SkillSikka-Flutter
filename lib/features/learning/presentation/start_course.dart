@@ -6,6 +6,7 @@ import '../../../core/widgets/api_error_snack.dart';
 import '../../../core/widgets/course_detail_view.dart';
 import '../../bootcamp/presentation/bootcamp_page.dart';
 import '../../courses/data/course_api.dart';
+import '../../instructors/data/instructor_api.dart';
 import '../../payment/data/payment_api.dart';
 import '../../payment/presentation/checkout_sheet.dart';
 import '../../profile/presentation/complete_profile_gate.dart';
@@ -31,6 +32,17 @@ ProviderContainer? scopeOf(BuildContext context) {
 ///
 /// False without a scope, which is the honest answer for a screen rendering
 /// outside the app rather than a reason to throw.
+/// Drop cached student counts so the home cards and the open course pick up
+/// a learner without an app restart.
+void refreshPublishedCounts(ProviderContainer container, {int? courseId}) {
+  container.invalidate(topInstructorsProvider);
+  container.invalidate(homeAcademicCoursesProvider);
+  container.invalidate(homePremiumCoursesProvider);
+  container.invalidate(skillCatalogueProvider);
+  container.invalidate(premiumCatalogueProvider);
+  if (courseId != null) container.invalidate(courseDetailProvider(courseId));
+}
+
 bool isCourseEnrolled(BuildContext context, CourseDetailData course) =>
     scopeOf(
       context,
@@ -153,6 +165,7 @@ Future<void> startCourse(
       title: course.title,
       image: course.image,
     );
+    refreshPublishedCounts(container, courseId: course.id);
     return;
   }
   await Navigator.of(context).push<void>(
@@ -160,6 +173,7 @@ Future<void> startCourse(
       builder: (_) => CoursePlayerPage(course: course, startIndex: startIndex),
     ),
   );
+  refreshPublishedCounts(container, courseId: id);
 }
 
 /// Reopens the player for a course already enrolled in, resuming on the lecture
@@ -203,6 +217,11 @@ Future<void> continueCourse(
       builder: (_) => CoursePlayerPage(course: course, startIndex: resume),
     ),
   );
+  if (!context.mounted) return;
+  final container = scopeOf(context);
+  if (container != null) {
+    refreshPublishedCounts(container, courseId: course.id);
+  }
 }
 
 /// A bootcamp with an id — the only kind that can be opened at all.

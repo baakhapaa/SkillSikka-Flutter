@@ -1,6 +1,10 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:skillsikka/core/network/api_client.dart';
 import 'package:skillsikka/features/books/data/book_api.dart';
+import 'package:skillsikka/features/home/data/advertisement_api.dart';
+import 'package:skillsikka/features/instructors/data/instructor_api.dart';
 import 'package:skillsikka/features/books/data/catalogue_book.dart';
 import 'package:skillsikka/features/bootcamp/data/bootcamp.dart';
 import 'package:skillsikka/features/bootcamp/data/bootcamp_api.dart';
@@ -23,6 +27,7 @@ import 'package:skillsikka/features/learning/data/my_learning.dart';
 /// | `myLearningProvider` | 2026-10-27 | `GET /my-learning/` |
 /// | `homePremiumCoursesProvider` | 2026-11-20 | `GET /courses/?course_type=premium` |
 /// | `skillCatalogueProvider` | 2026-11-20 | `GET /courses/?course_type=skill` |
+/// | `homeAdvertisementsProvider` | 2026-12-01 | `GET /advertisements/` |
 ///
 /// A live request here is worse than noise: dio's 15s timeout outlives the
 /// widget, so a test that disposes mid-flight fails the *next* assertion with
@@ -47,6 +52,8 @@ Widget eventsTestScope({
   List<CourseDetailData> academic = const <CourseDetailData>[],
   List<CourseDetailData> skills = const <CourseDetailData>[],
   MyLearning? learning,
+  List<Advertisement>? advertisements,
+  AdvertisementLauncher? launcher,
 }) {
   return ProviderScope(
     overrides: [
@@ -62,6 +69,19 @@ Widget eventsTestScope({
       bookCatalogueProvider.overrideWith(
         (ref, search) async => const <CatalogueBook>[],
       ),
+      topInstructorsProvider.overrideWith(
+        (ref) async => const <PublicInstructor>[],
+      ),
+      if (launcher != null)
+        advertisementLauncherProvider.overrideWithValue(launcher),
+      if (advertisements == null)
+        homeAdvertisementsProvider.overrideWith(
+          (ref) async => const <Advertisement>[],
+        )
+      else
+        advertisementApiProvider.overrideWithValue(
+          _FixedAdvertisements(advertisements),
+        ),
       skillCatalogueProvider.overrideWith((ref) async => skills),
       myLearningProvider.overrideWith(
         (ref) async => learning ?? const MyLearning(),
@@ -69,4 +89,13 @@ Widget eventsTestScope({
     ],
     child: child,
   );
+}
+
+class _FixedAdvertisements extends AdvertisementApi {
+  _FixedAdvertisements(this.banners) : super(ApiClient(Dio()));
+
+  final List<Advertisement> banners;
+
+  @override
+  Future<List<Advertisement>> list() async => banners;
 }

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_error.dart';
 import '../../../core/widgets/course_detail_view.dart';
+import '../../instructors/presentation/instructor_profile.dart';
 import '../../learning/presentation/start_course.dart';
 import '../data/course_api.dart';
 import 'widgets/review_sheet.dart';
@@ -74,10 +75,9 @@ class _CourseDetailPageState extends ConsumerState<CourseDetailPage> {
     // Attach the handlers immediately. A future that fails before it is
     // awaited is reported as uncaught, which fails the test that opened the page.
     final current = ref.read(courseDetailProvider(id));
-    final enrollmentCall = api.enrollmentFor(id).then<CourseEnrollment?>(
-      (value) => value,
-      onError: (Object _) => null,
-    );
+    final enrollmentCall = api
+        .enrollmentFor(id)
+        .then<CourseEnrollment?>((value) => value, onError: (Object _) => null);
     // A course opened before is already in [courseDetailProvider]. Refresh it.
     // The first open just reads the future the build method already started.
     final detailCall =
@@ -151,6 +151,7 @@ class _CourseDetailPageState extends ConsumerState<CourseDetailPage> {
   Future<void> _enrol() async {
     await startCourse(context, _course);
     if (!mounted) return;
+    await _loadDetail();
     await _refreshEnrollment();
   }
 
@@ -193,6 +194,7 @@ class _CourseDetailPageState extends ConsumerState<CourseDetailPage> {
       onWriteReview: (enrolled || _canReview == true) && _course.id != null
           ? _writeReview
           : null,
+      onViewInstructor: (id) => openInstructorProfile(context, id),
     );
   }
 

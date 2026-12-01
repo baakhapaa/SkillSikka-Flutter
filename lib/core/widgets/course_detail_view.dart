@@ -38,6 +38,7 @@ class CourseDetailView extends StatefulWidget {
     this.onWriteReview,
     this.hasReviewed = false,
     this.ctaLabel,
+    this.onViewInstructor,
   });
 
   final CourseDetailData data;
@@ -87,6 +88,12 @@ class CourseDetailView extends StatefulWidget {
   /// Null falls back to [CourseDetailData.enrollLabel], so every existing caller
   /// renders exactly what it did.
   final String? ctaLabel;
+
+  /// Opens the public profile for the instructor id on the card.
+  ///
+  /// Null, or a card with no id, leaves **View profile** as a label. The
+  /// hardcoded catalogue has no instructor id to open.
+  final ValueChanged<int>? onViewInstructor;
 
   @override
   State<CourseDetailView> createState() => _CourseDetailViewState();
@@ -932,20 +939,26 @@ class _CourseDetailViewState extends State<CourseDetailView> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: _border),
-                    ),
-                    child: Center(
-                      child: Text(
-                        'View profile',
-                        style: GoogleFonts.figtree(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: _ink,
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: i.id == null
+                        ? null
+                        : () => widget.onViewInstructor?.call(i.id!),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: _border),
+                      ),
+                      child: Center(
+                        child: Text(
+                          'View profile',
+                          style: GoogleFonts.figtree(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: _ink,
+                          ),
                         ),
                       ),
                     ),
@@ -1742,7 +1755,11 @@ class CourseInstructor {
     required this.students,
     required this.courses,
     required this.bio,
+    this.id,
   });
+
+  /// The public instructor id, when the course came from the API.
+  final int? id;
 
   final String avatar;
   final String name;

@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:skillsikka/features/books/presentation/book_chrome.dart';
+import 'package:skillsikka/features/instructors/data/instructor_api.dart';
+import 'package:skillsikka/features/instructors/presentation/instructor_profile.dart';
 
 const _bg = Color(0xFFFAF9F6);
 const _chipBg = Color(0xFFF2F1F7);
@@ -9,16 +13,17 @@ const _softGray = Color(0xFF9CA3AF);
 const _gold = Color(0xFF816501);
 const _border = Color(0xFFEAEAEA);
 
-class TopInstructorsPage extends StatefulWidget {
+class TopInstructorsPage extends ConsumerStatefulWidget {
   const TopInstructorsPage({super.key});
 
   @override
-  State<TopInstructorsPage> createState() => _TopInstructorsPageState();
+  ConsumerState<TopInstructorsPage> createState() => _TopInstructorsPageState();
 }
 
-class _TopInstructorsPageState extends State<TopInstructorsPage> {
+class _TopInstructorsPageState extends ConsumerState<TopInstructorsPage> {
   int _selectedCategory = 0;
   int _hoveredCategory = -1;
+  String _query = '';
   final _searchController = TextEditingController();
 
   static const _categories = <_CategoryChip>[
@@ -33,73 +38,6 @@ class _TopInstructorsPageState extends State<TopInstructorsPage> {
     _CategoryChip(label: 'Art & Design', icon: Icons.palette_outlined),
     _CategoryChip(label: 'Philosophy', icon: Icons.format_quote_outlined),
     _CategoryChip(label: 'Engineering', icon: Icons.settings_outlined),
-  ];
-
-  static const _instructors = <_Instructor>[
-    _Instructor(
-      image: 'assets/figma/instructors/instructor.png',
-      name: 'Prof. Shuvanga Karki',
-      specialty: 'Adobe Certified Instructor',
-      students: '915,213 students',
-      courses: '40 courses',
-      rating: '4.9',
-    ),
-    _Instructor(
-      image: 'assets/figma/instructors/instructor1.png',
-      name: 'Dr. Sarah Pakhrin',
-      specialty: 'PhD in Pure Mathematics',
-      students: '124,500 students',
-      courses: '12 courses',
-      rating: '4.8',
-    ),
-    _Instructor(
-      image: 'assets/figma/instructors/instructor2.png',
-      name: 'Alexa Thapa',
-      specialty: 'Senior Python Developer',
-      students: '89,200 students',
-      courses: '8 courses',
-      rating: '4.7',
-    ),
-    _Instructor(
-      image: 'assets/figma/instructors/instructor3.png',
-      name: 'Anush Shrestha',
-      specialty: 'Senior Front-End Lead',
-      students: '215,000 students',
-      courses: '15 courses',
-      rating: '4.9',
-    ),
-    _Instructor(
-      image: 'assets/figma/instructors/instructor4.png',
-      name: 'Rohan Shakya',
-      specialty: 'Creative Arts Director',
-      students: '56,400 students',
-      courses: '22 courses',
-      rating: '4.6',
-    ),
-    _Instructor(
-      image: 'assets/figma/instructors/instructor5.png',
-      name: 'Mira Thapa',
-      specialty: 'Data Analyst & Writer',
-      students: '78,110 students',
-      courses: '11 courses',
-      rating: '4.8',
-    ),
-    _Instructor(
-      image: 'assets/figma/instructors/instructor6.png',
-      name: 'Summin Limbu',
-      specialty: 'Data Sceince Lecturer',
-      students: '68,110 students',
-      courses: '16 courses',
-      rating: '4.5',
-    ),
-    _Instructor(
-      image: 'assets/figma/instructors/instructor2.png',
-      name: 'Jenisha Thapa Magar',
-      specialty: 'Stats Analyst & Report Writer',
-      students: '78,760 students',
-      courses: '18 courses',
-      rating: '4.9',
-    ),
   ];
 
   @override
@@ -197,6 +135,7 @@ class _TopInstructorsPageState extends State<TopInstructorsPage> {
             Expanded(
               child: TextField(
                 controller: _searchController,
+                onChanged: (value) => setState(() => _query = value),
                 style: GoogleFonts.figtree(fontSize: 14, color: _ink),
                 decoration: InputDecoration(
                   isDense: true,
@@ -362,162 +301,167 @@ class _TopInstructorsPageState extends State<TopInstructorsPage> {
   }
 
   Widget _buildInstructorsList() {
-    return Column(
-      children: _instructors
-          .map(
-            (inst) => Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-              child: _buildInstructorCard(inst),
+    final label = _categories[_selectedCategory].label;
+    return ref
+        .watch(topInstructorsProvider)
+        .when(
+          loading: () => const SizedBox(height: 8),
+          error: (_, _) => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: Text(
+              'Instructors could not be loaded.',
+              style: GoogleFonts.figtree(fontSize: 13, color: _gray),
             ),
-          )
-          .toList(),
-    );
+          ),
+          data: (rows) {
+            final shown = [
+              for (final instructor in rows)
+                if (instructor.matchesSearch(_query) &&
+                    instructor.matchesCategory(label))
+                  instructor,
+            ];
+            return Column(
+              children: [
+                for (final instructor in shown)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 8,
+                    ),
+                    child: _buildInstructorCard(instructor),
+                  ),
+              ],
+            );
+          },
+        );
   }
 
-  Widget _buildInstructorCard(_Instructor inst) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 104),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFFF3F4F6)),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x05000000),
-              blurRadius: 12,
-              offset: Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ClipOval(
-              child: Image.asset(
-                inst.image,
-                width: 56,
-                height: 56,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => Container(
+  Widget _buildInstructorCard(PublicInstructor inst) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) =>
+                InstructorProfilePage(instructorId: inst.id, preview: inst),
+          ),
+        );
+      },
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 104),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFF3F4F6)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x05000000),
+                blurRadius: 12,
+                offset: Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipOval(
+                child: BookCoverImage(
+                  image: inst.photoUrl,
                   width: 56,
                   height: 56,
-                  color: Colors.grey.shade300,
-                  child: const Icon(Icons.person, color: Colors.white),
+                  fallback: Container(
+                    width: 56,
+                    height: 56,
+                    color: Colors.grey.shade300,
+                    child: const Icon(Icons.person, color: Colors.white),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          inst.name,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.lexendDeca(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: _ink,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.star,
-                            color: Color(0xFFFBBF24),
-                            size: 10,
-                          ),
-                          const SizedBox(width: 2),
-                          Text(
-                            inst.rating,
-                            style: GoogleFonts.figtree(
-                              fontSize: 11,
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            inst.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.lexendDeca(
+                              fontSize: 14,
                               fontWeight: FontWeight.w700,
                               color: _ink,
                             ),
                           ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    inst.specialty,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.figtree(fontSize: 11, color: _gray),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          inst.students,
-                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(width: 8),
+                        BookRatingStar(
+                          rating: inst.rating ?? 0,
+                          size: 10,
+                          numberStyle: GoogleFonts.figtree(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: _ink,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      inst.specialty,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.figtree(fontSize: 11, color: _gray),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            inst.studentsLabel,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.figtree(
+                              fontSize: 10,
+                              color: _softGray,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '•',
                           style: GoogleFonts.figtree(
                             fontSize: 10,
                             color: _softGray,
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '•',
-                        style: GoogleFonts.figtree(
-                          fontSize: 10,
-                          color: _softGray,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          inst.courses,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.figtree(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: _gold,
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            inst.coursesLabel,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.figtree(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: _gold,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ],
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
-}
-
-class _Instructor {
-  const _Instructor({
-    required this.image,
-    required this.name,
-    required this.specialty,
-    required this.students,
-    required this.courses,
-    required this.rating,
-  });
-
-  final String image;
-  final String name;
-  final String specialty;
-  final String students;
-  final String courses;
-  final String rating;
 }
 
 class _CategoryChip {

@@ -4,6 +4,7 @@ import '../../../core/network/api_error.dart';
 import '../../../core/widgets/course_detail_view.dart';
 import '../../courses/data/course_api.dart';
 import '../../courses/presentation/widgets/review_sheet.dart';
+import '../../instructors/presentation/instructor_profile.dart';
 import '../../learning/presentation/start_course.dart';
 
 /// The detail screen for a card on the Skill Courses tab.
@@ -59,14 +60,12 @@ class _SkillCourseDetailPageState extends State<SkillCourseDetailPage> {
     if (container == null) return;
     final api = container.read(courseApiProvider);
     final localEnrolment = isCourseEnrolled(context, _course);
-    final enrollmentCall = api.enrollmentFor(id).then<CourseEnrollment?>(
-      (value) => value,
-      onError: (Object _) => null,
-    );
-    final detailCall = api.detail(id).then<CourseDetailData?>(
-      (value) => value,
-      onError: (Object _) => null,
-    );
+    final enrollmentCall = api
+        .enrollmentFor(id)
+        .then<CourseEnrollment?>((value) => value, onError: (Object _) => null);
+    final detailCall = api
+        .detail(id)
+        .then<CourseDetailData?>((value) => value, onError: (Object _) => null);
     final enrollment = await enrollmentCall;
     if (mounted) setState(() => _enrollment = enrollment);
     final detail = await detailCall;
@@ -107,10 +106,8 @@ class _SkillCourseDetailPageState extends State<SkillCourseDetailPage> {
   /// rather than back on this screen with a toast — see `startCourse`.
   Future<void> _enrol() async {
     await startCourse(context, _course);
-    // `build` asks the store whether this course is enrolled in, and the answer
-    // changed while the player was open. Without this the bar would still read
-    // `Enroll Now` on the way back.
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    await _loadDetail();
   }
 
   @override
@@ -129,6 +126,8 @@ class _SkillCourseDetailPageState extends State<SkillCourseDetailPage> {
       onWriteReview: (enrolled || _canReview == true) && id != null
           ? () => _writeReview(id)
           : null,
+      onViewInstructor: (instructorId) =>
+          openInstructorProfile(context, instructorId),
     );
   }
 }

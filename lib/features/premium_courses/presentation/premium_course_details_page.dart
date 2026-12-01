@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_error.dart';
 import '../../../core/widgets/course_detail_view.dart';
 import '../../courses/data/course_api.dart';
+import '../../instructors/presentation/instructor_profile.dart';
 import '../../learning/presentation/start_course.dart';
 
 /// The premium course-detail screen.
@@ -48,11 +49,13 @@ class _PremiumCourseDetailsPageState
     if (widget.courseId != null) _load(widget.courseId!);
   }
 
-  Future<void> _load(int id) async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  Future<void> _load(int id, {bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final api = ref.read(courseApiProvider);
       final enrollmentCall = api.enrollmentFor(id);
@@ -70,7 +73,7 @@ class _PremiumCourseDetailsPageState
         _loading = false;
       });
     } on ApiException catch (error) {
-      if (!mounted) return;
+      if (!mounted || silent) return;
       setState(() {
         _loading = false;
         _error = error.displayMessage;
@@ -89,10 +92,10 @@ class _PremiumCourseDetailsPageState
   /// and its other call site is a plain `StatefulWidget` that has no ref to give.
   /// `startCourse` owns that, so all three detail pages share one flow.
   Future<void> _enrol() async {
+    final id = _showing.id;
     await startCourse(context, _showing);
-    // The bar reads the enrolment store in `build`, and the answer changed while
-    // the player was open.
-    if (mounted) setState(() {});
+    if (!mounted || id == null) return;
+    await _load(id, silent: true);
   }
 
   @override
@@ -141,6 +144,7 @@ class _PremiumCourseDetailsPageState
       ctaLabel: awaiting ? 'Continue payment' : null,
       onEnrol: _enrol,
       onContinue: () => continueCourse(context, _showing),
+      onViewInstructor: (id) => openInstructorProfile(context, id),
     );
   }
 }

@@ -360,6 +360,7 @@ class CourseMapper {
       fallback: _str(course['instructor_name'], fallback: 'Instructor'),
     );
     return CourseInstructor(
+      id: _int(profile?['id']) ?? _int(course['instructor']),
       avatar: _str(profile?['profile_photo_url']),
       name: name,
       title: _str(

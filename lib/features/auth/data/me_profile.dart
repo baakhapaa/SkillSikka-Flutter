@@ -58,6 +58,7 @@ class MeProfile {
     this.subjectExpertise,
     this.experienceYears,
     this.profilePhotoUrl,
+    this.bio,
   });
 
   final String? userId;
@@ -161,6 +162,11 @@ class MeProfile {
   /// anything the user supplied.
   final String? profilePhotoUrl;
 
+  /// The instructor biography. `GET /me/` sends `null` when it has not been
+  /// written. Students do not have one: the key is absent or null, and
+  /// `PATCH /me/` rejects `bio` for them.
+  final String? bio;
+
   /// Parses the `/me/` body, or returns null when it carries no identity.
   ///
   /// Null rather than a half-filled object, matching `RegisteredAccount`: a body
@@ -229,6 +235,7 @@ class MeProfile {
         user['profile_photo_url'],
         user['photo_url'],
       ]),
+      bio: _firstString([user['bio']]),
     );
   }
 
@@ -274,6 +281,7 @@ class MeProfile {
     if (experienceDisplayValue(experienceYears) case final String years
         when years.isNotEmpty)
       'experience': years,
+    if ((bio ?? '').isNotEmpty) 'bio': bio!,
   };
 
   @override

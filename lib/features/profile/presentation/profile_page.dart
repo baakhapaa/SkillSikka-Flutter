@@ -15,6 +15,8 @@ import '../../short/presentation/saved_shorts_page.dart';
 import '../../../core/routing/instructor_route.dart';
 import '../../../core/widgets/course_cover_tile.dart';
 import '../../../core/network/api_error.dart';
+import '../../../core/widgets/api_error_snack.dart';
+import '../data/profile_bio.dart';
 import '../data/profile_role.dart';
 import '../data/user_profile.dart';
 import 'complete_profile_gate.dart';
@@ -1452,6 +1454,39 @@ class _InstructorProfilePageState extends State<InstructorProfilePage> {
   //   last bio line's box ends 41pt above the tab icons, and the icon row
   //   itself carries no top padding.
   // ─────────────────────────────────────────────────────────────
+  /// The pencil beside About Me. An instructor's text is their biography:
+  /// `PATCH /me/` stores `bio`, and the instructor profile reads that same
+  /// field. A student has no biography on the server, so the pencil does
+  /// nothing for them until that is allowed.
+  Future<void> _editAboutMe() async {
+    final profile = _readOwnProfile();
+    if (profile.effectiveRole != ProfileRole.instructor) return;
+
+    final next = await showDialog<String>(
+      context: context,
+      builder: (_) => _AboutMeEditor(initial: profile.valueFor('bio')),
+    );
+    if (next == null || !mounted) return;
+    final written = next.trim();
+    if (written == profile.valueFor('bio').trim()) return;
+
+    final ProviderContainer container;
+    try {
+      container = ProviderScope.containerOf(context, listen: false);
+    } on StateError {
+      return;
+    }
+
+    try {
+      await container.read(authRepositoryProvider).updateProfile({
+        'bio': written,
+      });
+      container.read(userProfileProvider.notifier).save({'bio': written});
+    } on ApiException catch (error) {
+      if (mounted) showApiErrorSnack(context, error);
+    }
+  }
+
   Widget _buildAboutMe() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 40),
@@ -1472,7 +1507,7 @@ class _InstructorProfilePageState extends State<InstructorProfilePage> {
               ),
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: () {},
+                onTap: _editAboutMe,
                 child: Container(
                   padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(
@@ -1496,10 +1531,9 @@ class _InstructorProfilePageState extends State<InstructorProfilePage> {
             // line 1 measures 351.8pt of ink and only w400 @14pt produces that
             // (w500 would be 359pt and would not fit the 358pt column, so it
             // would wrap a word earlier than the reference does).
-            'Prof. Karki is an expert illustrator and digital arts certified '
-            'educator with over 12 years of teaching design theory, UI '
-            'concepts, and logical visual structures to over 900k pupils '
-            'world-wide.',
+            // A saved biography replaces that sentence. The same words fill
+            // Biography on the instructor profile.
+            biographyText(_readOwnProfile().valueFor('bio')),
             style: GoogleFonts.figtree(
               fontSize: 14,
               height: 1.5,
@@ -1950,4 +1984,64 @@ class _DashedRoundedBorder extends CustomPainter {
   @override
   bool shouldRepaint(_DashedRoundedBorder oldDelegate) =>
       oldDelegate.color != color || oldDelegate.radius != radius;
+}
+
+/// Edits the biography the pencil on About Me saves.
+class _AboutMeEditor extends StatefulWidget {
+  const _AboutMeEditor({required this.initial});
+
+  final String initial;
+
+  @override
+  State<_AboutMeEditor> createState() => _AboutMeEditorState();
+}
+
+class _AboutMeEditorState extends State<_AboutMeEditor> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initial,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: Colors.white,
+      title: Text(
+        'About Me',
+        style: GoogleFonts.manrope(
+          fontSize: 16,
+          fontWeight: FontWeight.w700,
+          color: _ink,
+        ),
+      ),
+      content: TextField(
+        controller: _controller,
+        maxLines: 6,
+        maxLength: 1000,
+        style: GoogleFonts.figtree(fontSize: 14, height: 1.5, color: _gray),
+        decoration: const InputDecoration(hintText: 'Write a short biography'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text('Cancel', style: GoogleFonts.figtree(color: _gray)),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context, _controller.text),
+          child: Text(
+            'Save',
+            style: GoogleFonts.figtree(
+              color: _ink,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }

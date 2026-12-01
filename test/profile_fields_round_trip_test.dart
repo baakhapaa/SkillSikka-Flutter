@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:skillsikka/features/auth/data/me_profile.dart';
 import 'package:skillsikka/features/auth/data/profile_update_request.dart';
+import 'package:skillsikka/features/profile/data/profile_bio.dart';
 
 /// The live `/me/` body, captured 2026-10-02 after the backend added the profile
 /// fields.
@@ -317,5 +318,21 @@ void main() {
         'location': 'Kathmandu',
       });
     });
+
+    test(
+      'a written bio is the biography, and a blank one keeps the sentence',
+      () {
+        final profile = MeProfile.tryParse({
+          ..._liveMeBody,
+          'bio': '  Illustrator for 12 years.  ',
+        });
+
+        expect(profile?.bio, 'Illustrator for 12 years.');
+        expect(profile?.profileValues['bio'], 'Illustrator for 12 years.');
+        expect(biographyText(profile?.bio), 'Illustrator for 12 years.');
+        expect(biographyText(null), profileBiography);
+        expect(biographyText(''), profileBiography);
+      },
+    );
   });
 }

@@ -53,3 +53,5 @@ app.*.map.json
 workbuddy-ai/
 .zcode/
 .zcodeignore
+# Widget Preview related
+.widget_preview/

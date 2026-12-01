@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -73,7 +75,12 @@ class _CoursePlayerPageState extends ConsumerState<CoursePlayerPage> {
   int _tabIndex = 0;
 
   late int _currentIndex;
-  late final List<CourseLesson> _lessons;
+  late List<CourseLesson> _lessons;
+  late CourseDetailData _course;
+
+  /// My Learning hands over a course card with no lessons. The curriculum is
+  /// fetched before the empty state is allowed to say there are none.
+  bool _loadingCurriculum = false;
 
   /// The design shows both of these on. They are real state, and `Auto Next` is
   /// wired to the video's completion callback below — but **no lecture in the
@@ -182,22 +189,54 @@ class _CoursePlayerPageState extends ConsumerState<CoursePlayerPage> {
   /// Quiz ids whose "take the quiz" prompt the student closed.
   final Set<int> _dismissedQuizPrompts = {};
 
-  CourseDetailData get _course => widget.course;
+  List<CourseLesson> _flatten(CourseDetailData course) =>
+      course.modules.expand((module) => module.lessons).toList(growable: false);
+
+  void _useCourse(CourseDetailData course) {
+    _course = course;
+    _lessons = _flatten(course);
+    _currentIndex = _lessons.isEmpty
+        ? 0
+        : widget.startIndex.clamp(0, _lessons.length - 1);
+  }
 
   @override
   void initState() {
     super.initState();
-    _lessons = _course.modules
-        .expand((module) => module.lessons)
-        .toList(growable: false);
-    _currentIndex = _lessons.isEmpty
-        ? 0
-        : widget.startIndex.clamp(0, _lessons.length - 1);
+    _useCourse(widget.course);
     _watch = LessonWatchReporter(_reportWatch);
-    _syncVideo();
-    _syncWatch();
-    _loadServerProgress();
     _loadModuleQuizzes();
+    if (_course.id != null && _lessons.isEmpty) {
+      _loadingCurriculum = true;
+      _loadCurriculum();
+    } else {
+      _syncVideo();
+      _syncWatch();
+      _loadServerProgress();
+      _rememberAcademicStart();
+    }
+  }
+
+  /// The resume card does not carry lessons. Load the course, then start
+  /// playback from the lecture My Learning named.
+  Future<void> _loadCurriculum() async {
+    final id = _course.id;
+    if (id == null) return;
+    try {
+      final detail = await ref.read(courseApiProvider).detail(id);
+      if (!mounted) return;
+      setState(() {
+        _useCourse(detail);
+        _loadingCurriculum = false;
+      });
+      _syncVideo();
+      _syncWatch();
+      _loadServerProgress();
+      _rememberAcademicStart();
+    } on ApiException {
+      if (!mounted) return;
+      setState(() => _loadingCurriculum = false);
+    }
   }
 
   Future<void> _reportWatch(
@@ -516,11 +555,9 @@ class _CoursePlayerPageState extends ConsumerState<CoursePlayerPage> {
     CourseLesson? lesson,
   ) async {
     await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => FullscreenVideoPage(
-          controller: controller,
-          title: lesson?.title ?? _course.title,
-        ),
+      FullscreenVideoPage.route(
+        controller: controller,
+        title: lesson?.title ?? _course.title,
       ),
     );
     // The route restores orientation and system UI in its own `dispose`.
@@ -534,9 +571,8 @@ class _CoursePlayerPageState extends ConsumerState<CoursePlayerPage> {
     // and the transport bar, and a bool cannot carry that.
     final controller = _videoReady ? _videoController : null;
 
-    return AspectRatio(
-      aspectRatio: 16 / 9,
-      child: ColoredBox(
+    return _fitStage(
+      ColoredBox(
         color: const Color(0xFF0B0B0B),
         child: Stack(
           fit: StackFit.expand,
@@ -611,6 +647,22 @@ class _CoursePlayerPageState extends ConsumerState<CoursePlayerPage> {
       if (row.course.id == courseId) return row.nextLessonId;
     }
     return null;
+  }
+
+  /// One second on the open lesson, so My Learning can list an academic
+  /// course the moment it is opened. School courses are not enrolled.
+  Future<void> _rememberAcademicStart() async {
+    if (!_course.isAcademic) return;
+    final id = _currentLesson?.id;
+    if (id == null) return;
+    try {
+      await ref
+          .read(courseApiProvider)
+          .reportLessonProgress(id, watchedSeconds: 1, positionSeconds: 0);
+      if (mounted) ref.invalidate(myLearningProvider);
+    } on ApiException {
+      // The lesson is still readable. The next watch report can record it.
+    }
   }
 
   Future<void> _loadServerProgress() async {
@@ -703,6 +755,24 @@ class _CoursePlayerPageState extends ConsumerState<CoursePlayerPage> {
     return url.isEmpty;
   }
 
+  /// 16:9 of the width, unless that would be taller than the room left for the
+  /// playback bar and the tabs. Leaving fullscreen builds this page while the
+  /// window is still landscape, and an uncapped 16:9 then overflows.
+  Widget _fitStage(Widget child) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final natural = width * 9 / 16;
+        final media = MediaQuery.of(context);
+        // Playback bar (~40) plus the Lessons / Resources / Q&A row (~46).
+        const chrome = 96.0;
+        final room = media.size.height - media.padding.top - chrome;
+        final height = room > 0 ? math.min(natural, room) : natural;
+        return SizedBox(width: width, height: height, child: child);
+      },
+    );
+  }
+
   Widget _buildStage() {
     final lesson = _currentLesson;
     final Widget stage;
@@ -765,9 +835,8 @@ class _CoursePlayerPageState extends ConsumerState<CoursePlayerPage> {
   Widget _buildDocumentStage(CourseLesson lesson) {
     final gated = _isGated(lesson);
     final isPdf = lesson.kind == CourseLessonKind.pdf;
-    return AspectRatio(
-      aspectRatio: 16 / 9,
-      child: ColoredBox(
+    return _fitStage(
+      ColoredBox(
         color: const Color(0xFF0B0B0B),
         child: Stack(
           fit: StackFit.expand,
@@ -1162,6 +1231,9 @@ class _CoursePlayerPageState extends ConsumerState<CoursePlayerPage> {
   }
 
   Widget _buildLessonsTab() {
+    if (_loadingCurriculum) {
+      return const SizedBox(height: 160);
+    }
     if (_lessons.isEmpty) {
       return _EmptyState(
         icon: Icons.menu_book_outlined,

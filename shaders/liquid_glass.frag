@@ -6,11 +6,29 @@ uniform sampler2D u_texture;
 
 out vec4 frag_color;
 
-vec4 glassSample(vec2 uv) {
-  vec2 safe = clamp(uv, vec2(0.001), vec2(0.999));
-  vec4 sampleColor = texture(u_texture, safe);
-  vec3 onWhite = mix(vec3(0.97), sampleColor.rgb, sampleColor.a);
-  return vec4(onWhite, 1.0);
+vec3 tap(vec2 uv) {
+  return texture(u_texture, clamp(uv, vec2(0.001), vec2(0.999))).rgb;
+}
+
+// Frost the backdrop in place. Samples stay on the same part of the video,
+// so the picture keeps its size. A second image filter in front of this one
+// was handing the shader a clear texture, which painted the discs solid white.
+vec3 frost(vec2 uv) {
+  vec2 px = 8.0 / u_size;
+  vec3 color = tap(uv) * 0.16;
+  color += tap(uv + px * vec2(1.0, 0.0)) * 0.10;
+  color += tap(uv + px * vec2(-1.0, 0.0)) * 0.10;
+  color += tap(uv + px * vec2(0.0, 1.0)) * 0.10;
+  color += tap(uv + px * vec2(0.0, -1.0)) * 0.10;
+  color += tap(uv + px * vec2(0.7, 0.7)) * 0.08;
+  color += tap(uv + px * vec2(-0.7, 0.7)) * 0.08;
+  color += tap(uv + px * vec2(0.7, -0.7)) * 0.08;
+  color += tap(uv + px * vec2(-0.7, -0.7)) * 0.08;
+  color += tap(uv + px * vec2(1.6, 0.3)) * 0.03;
+  color += tap(uv + px * vec2(-1.6, 0.3)) * 0.03;
+  color += tap(uv + px * vec2(0.3, 1.6)) * 0.03;
+  color += tap(uv + px * vec2(-0.3, -1.6)) * 0.03;
+  return color;
 }
 
 void main() {
@@ -19,25 +37,10 @@ void main() {
   uv.y = 1.0 - uv.y;
 #endif
 
-  vec2 centered = uv * 2.0 - 1.0;
-  float radius = length(centered);
-  vec2 direction = centered / max(radius, 0.001);
+  vec3 color = frost(uv);
+  float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+  float vibrance = mix(1.0, 1.25, clamp(u_round, 0.0, 1.0));
+  color = clamp(mix(vec3(luma), color, vibrance), 0.0, 1.0);
 
-  // u_round is 1 for a circle and 0 for a pill. A circular lens on a wide
-  // chip pulls the bottom-right corner out of the rounded outline.
-  float bulge = u_round * smoothstep(0.2, 1.0, radius);
-  vec2 bent = clamp(uv - direction * bulge * 0.04, vec2(0.001), vec2(0.999));
-
-  float split = u_round * 0.003 * bulge;
-  vec3 color;
-  color.r = glassSample(bent + direction * split).r;
-  color.g = glassSample(bent).g;
-  color.b = glassSample(bent - direction * split).b;
-
-  float fresnel = u_round * pow(clamp(radius, 0.0, 1.0), 3.0);
-  vec3 rim = vec3(1.0) * fresnel * 0.22;
-  vec2 specUv = (uv - vec2(0.5, 0.18)) * vec2(1.2, 2.2);
-  float spec = pow(clamp(1.0 - length(specUv), 0.0, 1.0), 4.0);
-
-  frag_color = vec4(color + rim + vec3(spec) * 0.22, 1.0);
+  frag_color = vec4(color, 1.0);
 }

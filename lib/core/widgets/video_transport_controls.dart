@@ -429,11 +429,31 @@ class FullscreenVideoPage extends StatefulWidget {
   final VideoPlayerController controller;
   final String title;
 
+  /// A short fade, not a slide. The picture is already on screen; sliding a
+  /// second copy of it sideways fights the rotation.
+  static Route<void> route({
+    required VideoPlayerController controller,
+    String title = '',
+  }) {
+    return PageRouteBuilder<void>(
+      opaque: true,
+      transitionDuration: const Duration(milliseconds: 220),
+      reverseTransitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (_, _, _) =>
+          FullscreenVideoPage(controller: controller, title: title),
+      transitionsBuilder: (_, animation, _, child) {
+        return FadeTransition(opacity: animation, child: child);
+      },
+    );
+  }
+
   @override
   State<FullscreenVideoPage> createState() => _FullscreenVideoPageState();
 }
 
 class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
+  var _leaving = false;
+
   @override
   void initState() {
     super.initState();
@@ -442,6 +462,28 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
       DeviceOrientation.landscapeRight,
     ]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  }
+
+  /// Turn upright while this page still covers the course, then reveal it.
+  ///
+  /// Popping first shows the course page in landscape and then snaps it. The
+  /// rotation belongs on the black page, where the picture can follow it.
+  Future<void> _leave() async {
+    if (_leaving) return;
+    _leaving = true;
+    await SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.portraitUp,
+    ]);
+    final started = DateTime.now();
+    while (DateTime.now().difference(started) <
+        const Duration(milliseconds: 420)) {
+      if (!mounted) return;
+      final size = MediaQuery.sizeOf(context);
+      if (size.height >= size.width) break;
+      await Future<void>.delayed(const Duration(milliseconds: 16));
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop();
   }
 
   @override
@@ -456,49 +498,55 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          Center(
-            child: AspectRatio(
-              aspectRatio: widget.controller.value.aspectRatio <= 0
-                  ? 16 / 9
-                  : widget.controller.value.aspectRatio,
-              // `contain`, not `cover`: fullscreen is where you go to see the
-              // whole frame, so nothing may be cropped.
-              child: VideoPlayer(widget.controller),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _leave();
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            Center(
+              child: AspectRatio(
+                aspectRatio: widget.controller.value.aspectRatio <= 0
+                    ? 16 / 9
+                    : widget.controller.value.aspectRatio,
+                // `contain`, not `cover`: fullscreen is where you go to see the
+                // whole frame, so nothing may be cropped.
+                child: VideoPlayer(widget.controller),
+              ),
             ),
-          ),
-          VideoTransportControls(
-            controller: widget.controller,
-            isFullscreen: true,
-            title: widget.title,
-            onFullscreen: () => Navigator.of(context).maybePop(),
-          ),
-          Positioned(
-            left: 12,
-            top: 12,
-            child: GestureDetector(
-              onTap: () => Navigator.of(context).maybePop(),
-              behavior: HitTestBehavior.opaque,
-              child: Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.45),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.arrow_back,
-                  size: 19,
-                  color: Colors.white,
+            VideoTransportControls(
+              controller: widget.controller,
+              isFullscreen: true,
+              title: widget.title,
+              onFullscreen: _leave,
+            ),
+            Positioned(
+              left: 12,
+              top: 12,
+              child: GestureDetector(
+                onTap: _leave,
+                behavior: HitTestBehavior.opaque,
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.45),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.arrow_back,
+                    size: 19,
+                    color: Colors.white,
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

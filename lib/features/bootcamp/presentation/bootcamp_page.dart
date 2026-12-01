@@ -887,11 +887,9 @@ class _IctBootcampPageState extends ConsumerState<IctBootcampPage> {
   /// and sharing this controller so playback continues across the push.
   Future<void> _openFullscreen(VideoPlayerController controller) async {
     await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => FullscreenVideoPage(
-          controller: controller,
-          title: _activeLesson?.title ?? _detail?.title ?? 'Bootcamp',
-        ),
+      FullscreenVideoPage.route(
+        controller: controller,
+        title: _activeLesson?.title ?? _detail?.title ?? 'Bootcamp',
       ),
     );
     // The route restores orientation and system UI in its own `dispose`.
@@ -1431,7 +1429,9 @@ class _IctBootcampPageState extends ConsumerState<IctBootcampPage> {
   }
 
   Widget _buildQuizRow(ModuleQuiz quiz) {
-    final title = quiz.title.trim().isEmpty ? 'Section quiz' : quiz.title.trim();
+    final title = quiz.title.trim().isEmpty
+        ? 'Section quiz'
+        : quiz.title.trim();
     final description = quiz.description.trim();
     return Padding(
       padding: const EdgeInsets.only(top: 8, bottom: 4),
@@ -1471,13 +1471,19 @@ class _IctBootcampPageState extends ConsumerState<IctBootcampPage> {
                           description,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.figtree(fontSize: 11, color: _gray),
+                          style: GoogleFonts.figtree(
+                            fontSize: 11,
+                            color: _gray,
+                          ),
                         ),
                       ],
                       const SizedBox(height: 2),
                       Text(
                         _quizMeta(quiz),
-                        style: GoogleFonts.figtree(fontSize: 11, color: _softGray),
+                        style: GoogleFonts.figtree(
+                          fontSize: 11,
+                          color: _softGray,
+                        ),
                       ),
                     ],
                   ),

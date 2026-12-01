@@ -2383,8 +2383,8 @@ class _FastForwardPill extends StatelessWidget {
   }
 }
 
-/// One shared lens program. Each disc still gets its own shader instance,
-/// because a backdrop filter keeps the shader it was given.
+/// One shared program. Each disc still gets its own shader instance, because
+/// a backdrop filter keeps the shader it was given.
 class _LiquidGlassProgram {
   static Future<FragmentProgram?>? _loading;
 
@@ -2398,11 +2398,8 @@ class _LiquidGlassProgram {
   }
 }
 
-/// A round lens: the video behind it bends and picks up a rim of light.
-///
-/// A plain blurred circle is what a CSS `backdrop-filter` draws. This uses a
-/// fragment shader that refracts the backdrop, and falls back to a painted
-/// lens where that shader is not available.
+/// iPhone liquid glass. The video behind the disc is frosted at the same size,
+/// then a top rim and a hairline are painted over it.
 class _LiquidGlassDisc extends StatefulWidget {
   const _LiquidGlassDisc({required this.child});
 
@@ -2430,13 +2427,20 @@ class _LiquidGlassDiscState extends State<_LiquidGlassDisc> {
     super.dispose();
   }
 
+  ImageFilter _filter() {
+    final shader = _shader;
+    if (shader == null) {
+      return ImageFilter.blur(sigmaX: 8, sigmaY: 8, tileMode: TileMode.clamp);
+    }
+    // Floats 0 and 1 are the texture size, written by the engine. Float 2
+    // turns the vibrance pass on. The shader samples this backdrop itself;
+    // stacking it on a blur filter was replacing the video with white.
+    shader.setFloat(2, 1);
+    return ImageFilter.shader(shader);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final shader = _shader;
-    if (shader != null) shader.setFloat(2, 1);
-    final ImageFilter filter = shader != null
-        ? ImageFilter.shader(shader)
-        : ImageFilter.blur(sigmaX: 10, sigmaY: 10);
     return Container(
       width: 48,
       height: 48,
@@ -2444,9 +2448,14 @@ class _LiquidGlassDiscState extends State<_LiquidGlassDisc> {
         shape: BoxShape.circle,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.28),
-            blurRadius: 12,
-            offset: const Offset(0, 5),
+            color: Colors.black.withValues(alpha: 0.16),
+            blurRadius: 16,
+            offset: const Offset(0, 8),
+          ),
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.06),
+            blurRadius: 1.5,
+            offset: const Offset(0, 1),
           ),
         ],
       ),
@@ -2454,7 +2463,7 @@ class _LiquidGlassDiscState extends State<_LiquidGlassDisc> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            BackdropFilter(filter: filter, child: const SizedBox.expand()),
+            BackdropFilter(filter: _filter(), child: const SizedBox.expand()),
             const CustomPaint(painter: _LensRimPainter()),
             Center(child: widget.child),
           ],
@@ -2471,33 +2480,59 @@ class _LensRimPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
     final center = size.center(Offset.zero);
-    final radius = size.width / 2 - 0.7;
-    final rim = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.3
-      ..shader = SweepGradient(
-        startAngle: -2.6,
-        endAngle: 3.7,
-        colors: [
-          Colors.white.withValues(alpha: 0.95),
-          Colors.white.withValues(alpha: 0.18),
-          Colors.white.withValues(alpha: 0.04),
-          const Color(0x66000000),
-          Colors.white.withValues(alpha: 0.72),
-        ],
-      ).createShader(rect);
-    canvas.drawCircle(center, radius, rim);
+    final radius = size.width / 2;
 
-    final shine = Paint()
-      ..shader = RadialGradient(
-        center: const Alignment(-0.4, -0.65),
-        radius: 0.7,
-        colors: [
-          Colors.white.withValues(alpha: 0.38),
-          Colors.white.withValues(alpha: 0),
-        ],
-      ).createShader(rect);
-    canvas.drawCircle(center, size.width / 2, shine);
+    canvas.drawCircle(center, radius, Paint()..color = const Color(0x0FFFFFFF));
+
+    // Light on the top lip only. The middle of the disc stays clear so the
+    // video behind it remains visible.
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0x47FFFFFF),
+            Color(0x0FFFFFFF),
+            Color(0x00FFFFFF),
+            Color(0x00000000),
+            Color(0x14000000),
+          ],
+          stops: [0.0, 0.14, 0.36, 0.72, 1.0],
+        ).createShader(rect),
+    );
+
+    // Specular line just inside the top rim.
+    canvas.drawCircle(
+      center,
+      radius - 1.15,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.1
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xD9FFFFFF), Color(0x00FFFFFF), Color(0x00FFFFFF)],
+          stops: [0.0, 0.22, 1.0],
+        ).createShader(rect),
+    );
+
+    // Hairline. Bright on top, barely there on the bottom.
+    canvas.drawCircle(
+      center,
+      radius - 0.45,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.7
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xF2FFFFFF), Color(0x73FFFFFF), Color(0x2EFFFFFF)],
+          stops: [0.0, 0.42, 1.0],
+        ).createShader(rect),
+    );
   }
 
   @override

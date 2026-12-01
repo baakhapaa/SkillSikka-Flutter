@@ -104,6 +104,16 @@ void main() {
     return container;
   }
 
+  testWidgets('a landscape window keeps the video above the controls', (
+    tester,
+  ) async {
+    await pumpPlayer(tester, geometry, size: const Size(800, 360));
+
+    expect(find.text('Auto Play'), findsOneWidget);
+    expect(find.text('Lessons'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the player opens on the course it was handed', (tester) async {
     await pumpPlayer(tester, geometry);
 
@@ -947,5 +957,63 @@ void main() {
         expect(find.text('Try again'), findsOneWidget);
       },
     );
+  });
+
+  testWidgets('resume from My Learning loads the lessons the card omits', (
+    tester,
+  ) async {
+    final summary = CourseMapper.summary({
+      'id': 41,
+      'title': 'Grade 8: Heat, Light, and Sound',
+      'description': 'How heat moves.',
+      'course_type': 'academic',
+      'subject_name': 'Science',
+      'grade_name': 'Grade 8',
+      'is_paid': false,
+      'thumbnail_url': '',
+      'is_published': true,
+      'instructor_name': 'Dr. Anjali Sharma',
+      'learning_outcomes': <String>[],
+      'requirements': <String>[],
+    });
+    final full = CourseMapper.detail(
+      course: {
+        'id': 41,
+        'title': 'Grade 8: Heat, Light, and Sound',
+        'description': 'How heat moves.',
+        'course_type': 'academic',
+        'subject_name': 'Science',
+        'grade_name': 'Grade 8',
+        'is_paid': false,
+        'thumbnail_url': '',
+        'is_published': true,
+        'instructor_name': 'Dr. Anjali Sharma',
+        'learning_outcomes': <String>[],
+        'requirements': <String>[],
+      },
+      lessons: [
+        {
+          'id': 7,
+          'title': 'Heat has to move',
+          'content_type': 'text',
+          'content_text': 'Heat moves from a hotter place to a cooler place.',
+          'section': 'Foundations',
+          'order': 1,
+          'duration_seconds': 480,
+        },
+      ],
+    );
+
+    await pumpPlayer(
+      tester,
+      summary,
+      api: FakeCourseApi()..detailValue = full,
+      size: const Size(800, 1400),
+    );
+    await tester.pump();
+
+    expect(find.text('No lectures yet'), findsNothing);
+    expect(find.text('Heat has to move'), findsWidgets);
+    expect(find.text('Foundations'), findsOneWidget);
   });
 }

@@ -244,7 +244,11 @@ class BookChapter {
   final List<String> paragraphs;
   final String pausePrompt;
 
-  BookChapter copyWith({String? lead, List<String>? paragraphs}) {
+  BookChapter copyWith({
+    String? lead,
+    List<String>? paragraphs,
+    String? pausePrompt,
+  }) {
     return BookChapter(
       id: id,
       title: title,
@@ -254,7 +258,7 @@ class BookChapter {
       minutes: minutes,
       lead: lead ?? this.lead,
       paragraphs: paragraphs ?? this.paragraphs,
-      pausePrompt: pausePrompt,
+      pausePrompt: pausePrompt ?? this.pausePrompt,
     );
   }
 }

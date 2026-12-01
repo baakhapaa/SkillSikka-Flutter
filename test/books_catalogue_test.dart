@@ -8,6 +8,7 @@ void main() {
       'id': 12,
       'title': 'Geometry',
       'author': 'Sample Writer',
+      'author_photo_url': 'https://cdn.example.com/author.png',
       'description': 'An introduction to geometry',
       'cover_url': 'https://cdn.example.com/cover.png',
       'category': 'Math',
@@ -22,6 +23,7 @@ void main() {
       'available_action': 'get_free',
     });
 
+    expect(book.authorPhotoUrl, 'https://cdn.example.com/author.png');
     expect(book.categoryLabel, 'Math');
     expect(book.tags, ['Beginner', 'Worked examples']);
     expect(book.ratingLabel, '4.5');

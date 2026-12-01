@@ -8,18 +8,12 @@ import 'package:skillsikka/features/books/data/catalogue_book.dart';
 import 'package:skillsikka/features/books/presentation/book_chrome.dart';
 import 'package:skillsikka/features/books/presentation/book_place_page.dart';
 
-/// Opens the place screen when the reader already has the book, otherwise
-/// the details page. The widgets on both screens stay the ones already designed.
-Future<void> openCatalogueBook(BuildContext context, CatalogueBook book) async {
-  if (!book.hasReadingAccess &&
-      book.action != 'read_now' &&
-      book.action != 'continue_reading') {
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (_) => BookDetailsPage.fromBook(book)));
-    return;
-  }
-  await _openShelf(context, book);
+/// Opens the details page from a catalogue row. Buy, on that page, opens
+/// the reader when the book can be read.
+Future<void> openCatalogueBook(BuildContext context, CatalogueBook book) {
+  return Navigator.of(
+    context,
+  ).push(MaterialPageRoute(builder: (_) => BookDetailsPage.fromBook(book)));
 }
 
 Future<void> _openShelf(BuildContext context, CatalogueBook book) async {
@@ -323,11 +317,10 @@ class _BookDetailsPageState extends State<BookDetailsPage> {
                 style: GoogleFonts.figtree(fontSize: 14, color: _softGray),
               ),
               const SizedBox(width: 8),
-              const Icon(Icons.star, color: Color(0xFFFBBF24), size: 14),
-              const SizedBox(width: 4),
-              Text(
-                widget.rating,
-                style: GoogleFonts.figtree(
+              BookRatingStar(
+                rating: double.tryParse(widget.rating) ?? 0,
+                size: 14,
+                numberStyle: GoogleFonts.figtree(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                   color: _ink,

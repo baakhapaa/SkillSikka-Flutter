@@ -103,6 +103,7 @@ class BookApi {
     );
     final row = body['chapter'];
     final content = row is Map ? row['content']?.toString() ?? '' : '';
+    final pause = row is Map ? row['pause_prompt']?.toString() ?? '' : '';
     final parts = [
       for (final part in content.split('\n\n'))
         if (part.trim().isNotEmpty) part,
@@ -110,13 +111,20 @@ class BookApi {
     book.chapters[index] = chapter.copyWith(
       lead: parts.isEmpty ? '' : parts.first,
       paragraphs: parts.length <= 1 ? const [] : parts.sublist(1),
+      pausePrompt: pause,
     );
   }
 
-  Future<void> saveProgress(OwnedBook book, {required bool completed}) async {
+  Future<void> saveProgress(
+    OwnedBook book, {
+    required bool completed,
+    int? chapterIndex,
+  }) async {
     final bookId = book.id;
     if (bookId == null || book.chapters.isEmpty) return;
-    final chapter = book.chapter;
+    final index = chapterIndex ?? book.currentChapter;
+    if (index < 0 || index >= book.chapters.length) return;
+    final chapter = book.chapters[index];
     final chapterId = chapter.id;
     if (chapterId == null) return;
     final body = await _client.put<Map<String, dynamic>>(

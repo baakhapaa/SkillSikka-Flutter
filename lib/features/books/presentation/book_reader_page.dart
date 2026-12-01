@@ -20,12 +20,22 @@ class BookReaderPage extends StatefulWidget {
 
 class _BookReaderPageState extends State<BookReaderPage> {
   BookApi? _apiCache;
+  final ScrollController _scroll = ScrollController();
+  final List<GlobalKey> _chapterKeys = [];
+  var _followingScroll = false;
 
   OwnedBook get _book => widget.bookId != null
       ? BookLibrary.instance.byId(widget.bookId!)
       : BookLibrary.instance.book(widget.title!);
 
   BookApi get _api => _apiCache!;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_chapterAtTop);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadRest());
+  }
 
   @override
   void didChangeDependencies() {
@@ -35,15 +45,160 @@ class _BookReaderPageState extends State<BookReaderPage> {
 
   @override
   void dispose() {
+    _scroll.removeListener(_chapterAtTop);
+    _scroll.dispose();
     final api = _apiCache;
     final book = _bookOrNull;
     if (api != null &&
         book != null &&
         book.id != null &&
         book.chapters.isNotEmpty) {
-      api.saveProgress(book, completed: true);
+      final atEnd =
+          _scroll.hasClients &&
+          _scroll.position.pixels >= _scroll.position.maxScrollExtent - 48;
+      api.saveProgress(
+        book,
+        completed: atEnd && book.currentChapter == book.chapters.length - 1,
+      );
     }
     super.dispose();
+  }
+
+  Future<void> _loadRest() async {
+    final book = _bookOrNull;
+    final api = _apiCache;
+    if (book == null) return;
+    if (_chapterKeys.length != book.chapters.length) {
+      _chapterKeys
+        ..clear()
+        ..addAll(List.generate(book.chapters.length, (_) => GlobalKey()));
+    }
+    if (api != null && book.id != null) {
+      try {
+        await Future.wait([
+          for (var i = 0; i < book.chapters.length; i++)
+            api.loadChapterText(book, i),
+        ]);
+      } on ApiException {
+        // Titles still show. The chapter that failed stays short.
+      }
+    }
+    if (!mounted) return;
+    setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _showChapter(book.currentChapter, animate: false);
+    });
+  }
+
+  Widget _chapterSection(
+    BookChapter chapter,
+    int index,
+    ReadingSettings settings,
+    ReadingPalette palette,
+    Key? key,
+  ) {
+    final number = (index + 1).toString().padLeft(2, '0');
+    return Column(
+      key: key,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 28),
+        Center(child: Container(width: 28, height: 2, color: bookGold)),
+        const SizedBox(height: 10),
+        Center(
+          child: Text(
+            'CHAPTER $number',
+            style: GoogleFonts.figtree(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.4,
+              color: bookGoldDeep,
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          chapter.title,
+          style: readingFace(
+            settings,
+            fontSize: settings.textSize * 1.75,
+            fontWeight: FontWeight.w600,
+            height: 1.15,
+            color: palette.ink,
+          ),
+        ),
+        const SizedBox(height: 16),
+        if (chapter.lead.trim().isNotEmpty)
+          Text(
+            chapter.lead,
+            style: readingFace(
+              settings,
+              fontSize: settings.textSize * 0.94,
+              color: palette.muted,
+            ),
+          ),
+        if (chapter.lead.trim().isNotEmpty) const SizedBox(height: 16),
+        for (final paragraph in chapter.paragraphs) ...[
+          Text(
+            paragraph,
+            style: readingFace(
+              settings,
+              fontSize: settings.textSize.toDouble(),
+              color: palette.ink,
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+        if (chapter.pausePrompt.trim().isNotEmpty) ...[
+          const SizedBox(height: 8),
+          _PauseAndThink(
+            prompt: chapter.pausePrompt,
+            settings: settings,
+            ink: palette.ink,
+          ),
+          const SizedBox(height: 8),
+        ],
+      ],
+    );
+  }
+
+  void _showChapter(int index, {required bool animate}) {
+    final keyContext = index >= 0 && index < _chapterKeys.length
+        ? _chapterKeys[index].currentContext
+        : null;
+    if (keyContext == null) return;
+    _followingScroll = true;
+    Scrollable.ensureVisible(
+      keyContext,
+      alignment: 0,
+      duration: animate ? const Duration(milliseconds: 280) : Duration.zero,
+    ).whenComplete(() => _followingScroll = false);
+  }
+
+  /// The chapter whose heading has reached the top of the scroll is the one
+  /// the footer names. Passing a heading marks the chapter before it done.
+  void _chapterAtTop() {
+    if (_followingScroll || !mounted) return;
+    final book = _bookOrNull;
+    if (book == null || book.chapters.isEmpty) return;
+    var visible = 0;
+    for (var i = 0; i < _chapterKeys.length; i++) {
+      final box =
+          _chapterKeys[i].currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !box.attached) continue;
+      if (box.localToGlobal(Offset.zero).dy <= 96) visible = i;
+    }
+    if (visible == book.currentChapter) return;
+    final previous = book.currentChapter;
+    book.currentChapter = visible;
+    book.pageInChapter = 1;
+    book.overallPage = book.chapters[visible].startPage;
+    book.minutesLeft = book.chapters[visible].minutes;
+    setState(() {});
+    final api = _apiCache;
+    if (api != null && book.id != null && visible > previous) {
+      api.saveProgress(book, completed: true, chapterIndex: previous);
+    }
   }
 
   OwnedBook? get _bookOrNull {
@@ -109,23 +264,17 @@ class _BookReaderPageState extends State<BookReaderPage> {
       book.pageInChapter = 1;
       book.overallPage = book.chapters[selected].startPage;
       book.minutesLeft = book.chapters[selected].minutes;
-      try {
-        await _api.loadChapterText(book, selected);
-        await _api.saveProgress(book, completed: false);
-      } on ApiException {
-        // The chapter title is already on screen.
-      }
+      _api.saveProgress(book, completed: false);
     }
     if (mounted) setState(() {});
+    _showChapter(selected, animate: true);
   }
 
   @override
   Widget build(BuildContext context) {
     final book = _book;
-    final chapter = book.chapter;
     final settings = book.reading;
     final palette = ReadingPalette.of(settings.appearance);
-    final number = (book.currentChapter + 1).toString().padLeft(2, '0');
 
     return Scaffold(
       backgroundColor: palette.background,
@@ -152,6 +301,7 @@ class _BookReaderPageState extends State<BookReaderPage> {
               ),
               Expanded(
                 child: ListView(
+                  controller: _scroll,
                   padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
                   children: [
                     Center(
@@ -164,62 +314,14 @@ class _BookReaderPageState extends State<BookReaderPage> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 28),
-                    Center(
-                      child: Container(width: 28, height: 2, color: bookGold),
-                    ),
-                    const SizedBox(height: 10),
-                    Center(
-                      child: Text(
-                        'CHAPTER $number',
-                        style: GoogleFonts.figtree(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.4,
-                          color: bookGoldDeep,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      chapter.title,
-                      style: readingFace(
+                    for (var i = 0; i < book.chapters.length; i++)
+                      _chapterSection(
+                        book.chapters[i],
+                        i,
                         settings,
-                        fontSize: settings.textSize * 1.75,
-                        fontWeight: FontWeight.w600,
-                        height: 1.15,
-                        color: palette.ink,
+                        palette,
+                        i < _chapterKeys.length ? _chapterKeys[i] : null,
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      chapter.lead,
-                      style: readingFace(
-                        settings,
-                        fontSize: settings.textSize * 0.94,
-                        color: palette.muted,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    for (final paragraph in chapter.paragraphs) ...[
-                      Text(
-                        paragraph,
-                        style: readingFace(
-                          settings,
-                          fontSize: settings.textSize.toDouble(),
-                          color: palette.ink,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                    ],
-                    if (chapter.pausePrompt.trim().isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      _PauseAndThink(
-                        prompt: chapter.pausePrompt,
-                        settings: settings,
-                        ink: palette.ink,
-                      ),
-                    ],
                   ],
                 ),
               ),

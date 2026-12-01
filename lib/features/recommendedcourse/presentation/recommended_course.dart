@@ -377,7 +377,9 @@ class _BrowseCategoriesPageState extends ConsumerState<BrowseCategoriesPage> {
   }
 
   Widget _buildBookRow(CatalogueBook book, int index) {
-    final avatar = _authorAvatars[index % _authorAvatars.length];
+    final avatar = book.authorPhotoUrl.trim().isEmpty
+        ? _authorAvatars[index % _authorAvatars.length]
+        : book.authorPhotoUrl;
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -452,10 +454,11 @@ class _BrowseCategoriesPageState extends ConsumerState<BrowseCategoriesPage> {
                         child: SizedBox(
                           width: 20,
                           height: 20,
-                          child: Image.asset(
-                            avatar,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => Container(
+                          child: BookCoverImage(
+                            image: avatar,
+                            width: 20,
+                            height: 20,
+                            fallback: Container(
                               color: const Color(0xFFE5E7EB),
                               child: const Icon(
                                 Icons.person,
@@ -479,15 +482,9 @@ class _BrowseCategoriesPageState extends ConsumerState<BrowseCategoriesPage> {
                           ),
                         ),
                       ),
-                      const Icon(
-                        Icons.star,
-                        color: Color(0xFFFBBF24),
-                        size: 12,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        book.ratingLabel,
-                        style: GoogleFonts.figtree(
+                      BookRatingStar(
+                        rating: book.rating,
+                        numberStyle: GoogleFonts.figtree(
                           fontSize: 10,
                           fontWeight: FontWeight.w700,
                           color: _ink,

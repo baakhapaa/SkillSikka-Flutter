@@ -159,6 +159,40 @@ class ReadingBrightness extends StatelessWidget {
   }
 }
 
+/// The rating mark. A book with no reviews yet gets the outline star and no
+/// number. A real average keeps the filled star and the score.
+class BookRatingStar extends StatelessWidget {
+  const BookRatingStar({
+    super.key,
+    required this.rating,
+    this.size = 12,
+    this.numberStyle,
+  });
+
+  final double rating;
+  final double size;
+  final TextStyle? numberStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    final rated = rating > 0;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          rated ? Icons.star : Icons.star_border_rounded,
+          color: const Color(0xFFFBBF24),
+          size: size,
+        ),
+        if (rated && numberStyle != null) ...[
+          const SizedBox(width: 4),
+          Text(rating.toStringAsFixed(1), style: numberStyle),
+        ],
+      ],
+    );
+  }
+}
+
 /// The same cover frame the screens already use. A remote URL loads from the
 /// network. Anything else stays an asset.
 class BookCoverImage extends StatelessWidget {

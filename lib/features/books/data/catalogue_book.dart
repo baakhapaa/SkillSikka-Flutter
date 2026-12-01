@@ -7,6 +7,7 @@ class CatalogueBook {
     required this.id,
     required this.title,
     required this.author,
+    required this.authorPhotoUrl,
     required this.description,
     required this.coverUrl,
     required this.category,
@@ -24,6 +25,10 @@ class CatalogueBook {
   final int id;
   final String title;
   final String author;
+
+  /// Absolute URL, or empty when the book has no author photo.
+  final String authorPhotoUrl;
+
   final String description;
   final String coverUrl;
   final String category;
@@ -79,6 +84,7 @@ class CatalogueBook {
       id: _asInt(row['id']) ?? 0,
       title: _asString(row['title']) ?? '',
       author: _asString(row['author']) ?? '',
+      authorPhotoUrl: _asString(row['author_photo_url']) ?? '',
       description: _asString(row['description']) ?? '',
       coverUrl: _asString(row['cover_url']) ?? '',
       category: _asString(row['category']) ?? '',

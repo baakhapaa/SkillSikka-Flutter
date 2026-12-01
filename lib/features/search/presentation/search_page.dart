@@ -1,6 +1,22 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:skillsikka/features/instructors/presentation/instructor_profile.dart';
+
+import '../../../core/network/api_error.dart';
+import '../../../core/widgets/course_detail_view.dart';
+import '../../../core/widgets/course_image.dart';
+import '../../books/presentation/book_chrome.dart';
+import '../../bootcamp/presentation/bootcamp_page.dart';
+import '../../courses/presentation/course_details_page.dart';
+import '../../instructors/data/instructor_api.dart';
+import '../../instructors/presentation/instructor_profile.dart';
+import '../../premium_courses/presentation/premium_course_details_page.dart';
+import '../../short/data/short.dart';
+import '../../short/presentation/short_page.dart';
+import '../../skill_courses/presentation/skill_course_detail_page.dart';
+import '../data/search_api.dart';
 
 const _bg = Color(0xFFFAF9F6);
 const _ink = Color(0xFF111827);
@@ -8,71 +24,39 @@ const _gray = Color(0xFF6B7280);
 const _softGray = Color(0xFF8D887F);
 const _border = Color(0xFFE5E7EB);
 
-class SearchPage extends StatefulWidget {
+class SearchPage extends ConsumerStatefulWidget {
   const SearchPage({super.key});
 
   @override
-  State<SearchPage> createState() => _SearchPageState();
+  ConsumerState<SearchPage> createState() => _SearchPageState();
 }
 
-class _SearchPageState extends State<SearchPage> {
+class _SearchPageState extends ConsumerState<SearchPage> {
   final _searchController = TextEditingController();
   final _searchFocus = FocusNode();
   bool _searchFocused = false;
 
-  static const _trendingSearches = [
-    'Python',
-    'CSS Grid',
-    'React Hooks',
-    'Machine Learning',
-    'Algorithms',
-    'UX Design',
-  ];
-
-  static const _popularCourses = <_PopularCourse>[
-    _PopularCourse(
-      image: 'assets/figma/courses/python.png',
-      title: 'Python Data Science',
-      rating: '4.8',
-      level: 'Beginner',
-    ),
-    _PopularCourse(
-      image: 'assets/figma/courses/react.png',
-      title: 'React Architecture',
-      rating: '4.9',
-      level: 'Advanced',
-    ),
-  ];
-
-  static const _creators = <_Creator>[
-    _Creator(
-      image: 'assets/figma/instructors/instructor.png',
-      handle: '@sarah_codes',
-    ),
-    _Creator(
-      image: 'assets/figma/instructors/instructor1.png',
-      handle: '@alex_dev',
-    ),
-    _Creator(
-      image: 'assets/figma/instructors/instructor2.png',
-      handle: '@stem_tutor',
-    ),
-    _Creator(
-      image: 'assets/figma/instructors/instructor3.png',
-      handle: '@coding_ninja',
-    ),
-  ];
+  SearchDiscover? _discover;
+  SearchResults? _results;
+  bool _loadingDiscover = true;
+  bool _searching = false;
+  String? _error;
+  String _query = '';
+  int _generation = 0;
+  Timer? _debounce;
 
   @override
   void initState() {
     super.initState();
     _searchFocus.addListener(_onFocusChanged);
+    _searchController.addListener(_onQueryChanged);
     // Auto-open the keyboard once on first frame.
     // We do NOT use `autofocus: true` on the TextField because that
     // re-requests focus on every rebuild, which fights the Cancel button.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _searchFocus.requestFocus();
+      _loadDiscover();
     });
   }
 
@@ -81,9 +65,82 @@ class _SearchPageState extends State<SearchPage> {
     setState(() => _searchFocused = _searchFocus.hasFocus);
   }
 
+  void _onQueryChanged() {
+    final text = _searchController.text;
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 300), () {
+      final query = text.trim();
+      if (!mounted) return;
+      if (query.isEmpty) {
+        _generation++;
+        setState(() {
+          _query = '';
+          _results = null;
+          _searching = false;
+          _error = null;
+        });
+        return;
+      }
+      _runSearch(query);
+    });
+  }
+
+  Future<void> _loadDiscover() async {
+    try {
+      final discover = await ref.read(searchApiProvider).discover();
+      if (!mounted) return;
+      setState(() {
+        _discover = discover;
+        _loadingDiscover = false;
+        _error = null;
+      });
+    } on ApiException {
+      if (!mounted) return;
+      setState(() {
+        _loadingDiscover = false;
+        _error = 'Search could not be loaded.';
+      });
+    }
+  }
+
+  Future<void> _runSearch(String query) async {
+    final generation = ++_generation;
+    setState(() {
+      _query = query;
+      _searching = true;
+      _error = null;
+    });
+    try {
+      final results = await ref.read(searchApiProvider).search(query);
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _results = results;
+        _searching = false;
+      });
+    } on ApiException {
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _searching = false;
+        _error = 'Search could not be loaded.';
+      });
+    }
+  }
+
+  void _searchFor(String text) {
+    _debounce?.cancel();
+    _searchController.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    _searchFocus.requestFocus();
+    _runSearch(text.trim());
+  }
+
   @override
   void dispose() {
+    _debounce?.cancel();
     _searchFocus.removeListener(_onFocusChanged);
+    _searchController.removeListener(_onQueryChanged);
     _searchController.dispose();
     _searchFocus.dispose();
     super.dispose();
@@ -112,19 +169,57 @@ class _SearchPageState extends State<SearchPage> {
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.only(bottom: 24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildTrendingSearches(),
-                    _buildPopularCourses(),
-                    _buildTrendingCreators(),
-                  ],
-                ),
+                child: _query.isEmpty ? _buildDiscover() : _buildResults(),
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildDiscover() {
+    final discover = _discover;
+    if (_loadingDiscover || discover == null && _error == null) {
+      return const SizedBox(height: 160);
+    }
+    if (_error != null && discover == null) return _message(_error!);
+    final data = discover;
+    if (data == null) return const SizedBox(height: 160);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (data.recent.isNotEmpty) _buildChips('Recent Searches', data.recent),
+        if (data.trending.isNotEmpty)
+          _buildChips('Trending Searches', data.trending),
+        if (data.courses.isNotEmpty) _buildPopularCourses(data.courses),
+        if (data.creators.isNotEmpty) _buildTrendingCreators(data.creators),
+      ],
+    );
+  }
+
+  Widget _buildResults() {
+    if (_searching && _results == null) return const SizedBox(height: 160);
+    if (_error != null && _results == null) return _message(_error!);
+    final results = _results;
+    if (results == null) return const SizedBox(height: 160);
+    if (results.isEmpty) return _message('Nothing matched that search.');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (results.courses.isNotEmpty)
+          _buildPopularCourses(results.courses, title: 'Courses'),
+        if (results.creators.isNotEmpty)
+          _buildTrendingCreators(results.creators, title: 'Creators'),
+        if (results.shorts.isNotEmpty) _buildShorts(results.shorts),
+      ],
+    );
+  }
+
+  Widget _message(String text) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+      child: Text(text, style: GoogleFonts.figtree(fontSize: 13, color: _gray)),
     );
   }
 
@@ -180,10 +275,7 @@ class _SearchPageState extends State<SearchPage> {
                       // We request focus once in initState instead so it
                       // doesn't re-claim focus on every rebuild.
                       textInputAction: TextInputAction.search,
-                      style: GoogleFonts.figtree(
-                        fontSize: 14,
-                        color: _ink,
-                      ),
+                      style: GoogleFonts.figtree(fontSize: 14, color: _ink),
                       decoration: InputDecoration(
                         isDense: true,
                         border: InputBorder.none,
@@ -228,17 +320,14 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
-  // ─────────────────────────────────────────────────────────────
-  // TRENDING SEARCHES
-  // ─────────────────────────────────────────────────────────────
-  Widget _buildTrendingSearches() {
+  Widget _buildChips(String title, List<String> labels) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Trending Searches',
+            title,
             style: GoogleFonts.manrope(
               fontSize: 16,
               fontWeight: FontWeight.w700,
@@ -249,9 +338,7 @@ class _SearchPageState extends State<SearchPage> {
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: [
-              for (final tag in _trendingSearches) _buildTag(tag),
-            ],
+            children: [for (final tag in labels) _buildTag(tag)],
           ),
         ],
       ),
@@ -260,10 +347,7 @@ class _SearchPageState extends State<SearchPage> {
 
   Widget _buildTag(String text) {
     return GestureDetector(
-      onTap: () {
-        _searchController.text = text;
-        _searchFocus.requestFocus();
-      },
+      onTap: () => _searchFor(text),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
@@ -283,10 +367,10 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
-  // ─────────────────────────────────────────────────────────────
-  // POPULAR COURSES
-  // ─────────────────────────────────────────────────────────────
-  Widget _buildPopularCourses() {
+  Widget _buildPopularCourses(
+    List<CourseDetailData> courses, {
+    String title = 'Popular Courses',
+  }) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
       child: Column(
@@ -295,7 +379,7 @@ class _SearchPageState extends State<SearchPage> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Text(
-              'Popular Courses',
+              title,
               style: GoogleFonts.manrope(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
@@ -305,14 +389,13 @@ class _SearchPageState extends State<SearchPage> {
           ),
           const SizedBox(height: 12),
           SizedBox(
-            height: 190,
+            height: 200,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              itemCount: _popularCourses.length,
+              itemCount: courses.length,
               separatorBuilder: (_, _) => const SizedBox(width: 12),
               itemBuilder: (context, index) {
-                final c = _popularCourses[index];
-                return _buildPopularCourseCard(c);
+                return _buildPopularCourseCard(courses[index]);
               },
             ),
           ),
@@ -321,99 +404,109 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
-  Widget _buildPopularCourseCard(_PopularCourse course) {
-    return Container(
-      width: 240,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFF3F4F6)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ClipRRect(
-            borderRadius:
-                const BorderRadius.vertical(top: Radius.circular(12)),
-            child: SizedBox(
-              height: 110,
-              width: double.infinity,
-              child: Image.asset(
-                course.image,
-                fit: BoxFit.cover,
-errorBuilder: (_, _, _) => Container(
-                  color: Colors.grey.shade300,
-                  child: const Icon(
-                    Icons.image,
-                    color: Colors.white,
-                    size: 32,
-                  ),
+  Widget _buildPopularCourseCard(CourseDetailData course) {
+    final rating = double.tryParse(course.rating) ?? 0;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _openCourse(course),
+      child: Container(
+        width: 240,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFF3F4F6)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(12),
+              ),
+              child: SizedBox(
+                height: 110,
+                width: double.infinity,
+                child: CourseImage(
+                  course.image,
+                  fit: BoxFit.cover,
+                  width: 240,
+                  height: 110,
+                  title: course.title,
+                  coverSeed: course.id ?? 0,
                 ),
               ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  course.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.manrope(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF282828),
-                    height: 1.3,
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    course.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.manrope(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF282828),
+                      height: 1.3,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.star,
-                      color: Color(0xFFFBBF24),
-                      size: 11,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      course.rating,
-                      style: GoogleFonts.figtree(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: _ink,
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      BookRatingStar(
+                        rating: rating,
+                        size: 11,
+                        numberStyle: GoogleFonts.figtree(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: _ink,
+                        ),
                       ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      course.level,
-                      style: GoogleFonts.figtree(
-                        fontSize: 11,
-                        color: _softGray,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+                      const Spacer(),
+                      if (course.level.isNotEmpty)
+                        Text(
+                          course.level,
+                          style: GoogleFonts.figtree(
+                            fontSize: 11,
+                            color: _softGray,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  // ─────────────────────────────────────────────────────────────
-  // TRENDING CREATORS
-  // ─────────────────────────────────────────────────────────────
-  Widget _buildTrendingCreators() {
+  void _openCourse(CourseDetailData course) {
+    final id = course.id;
+    if (id == null) return;
+    final page = switch (course.courseType) {
+      'premium' => PremiumCourseDetailsPage(courseId: id),
+      'bootcamp' => IctBootcampPage(courseId: id, previewTitle: course.title),
+      'skill' => SkillCourseDetailPage(course: course),
+      _ => CourseDetailPage(course: course),
+    };
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+  }
+
+  Widget _buildTrendingCreators(
+    List<PublicInstructor> creators, {
+    String title = 'Trending Creators',
+  }) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Trending Creators',
+            title,
             style: GoogleFonts.manrope(
               fontSize: 16,
               fontWeight: FontWeight.w700,
@@ -421,45 +514,47 @@ errorBuilder: (_, _, _) => Container(
             ),
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              for (int i = 0; i < _creators.length; i++) ...[
-                Flexible(child: _buildCreator(_creators[i])),
-                if (i < _creators.length - 1) const SizedBox(width: 16),
-              ],
-            ],
+          SizedBox(
+            height: 72,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: creators.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 16),
+              itemBuilder: (context, index) => _buildCreator(creators[index]),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildCreator(_Creator creator) {
+  Widget _buildCreator(PublicInstructor creator) {
     return SizedBox(
       width: 70,
       child: Semantics(
         button: true,
-        label: 'Open ${creator.handle} profile',
+        label: 'Open ${creator.name} profile',
         child: GestureDetector(
           onTap: () {
+            if (creator.id == 0) return;
             Navigator.of(context).push(
               MaterialPageRoute(
-                builder: (_) => const InstructorProfilePage(),
+                builder: (_) => InstructorProfilePage(instructorId: creator.id),
               ),
             );
           },
           child: Column(
             children: [
               ClipOval(
-                child: Image.asset(
-                  creator.image,
+                child: CourseImage(
+                  creator.photoUrl,
                   width: 48,
                   height: 48,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => Container(
+                  fallback: Container(
                     width: 48,
                     height: 48,
-                    color: Colors.grey.shade300,
+                    color: const Color(0xFFE5E7EB),
                     child: const Icon(
                       Icons.person,
                       color: Colors.white,
@@ -470,14 +565,11 @@ errorBuilder: (_, _, _) => Container(
               ),
               const SizedBox(height: 6),
               Text(
-                creator.handle,
+                creator.name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
-                style: GoogleFonts.figtree(
-                  fontSize: 11,
-                  color: _gray,
-                ),
+                style: GoogleFonts.figtree(fontSize: 11, color: _gray),
               ),
             ],
           ),
@@ -485,25 +577,84 @@ errorBuilder: (_, _, _) => Container(
       ),
     );
   }
-}
 
-class _PopularCourse {
-  const _PopularCourse({
-    required this.image,
-    required this.title,
-    required this.rating,
-    required this.level,
-  });
-
-  final String image;
-  final String title;
-  final String rating;
-  final String level;
-}
-
-class _Creator {
-  const _Creator({required this.image, required this.handle});
-
-  final String image;
-  final String handle;
+  Widget _buildShorts(List<ShortVideoData> shorts) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              'Shorts',
+              style: GoogleFonts.manrope(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: _ink,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 150,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: shorts.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              itemBuilder: (context, index) {
+                final short = shorts[index];
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => ShortFeedPage(
+                          playlist: shorts,
+                          initialIndex: index,
+                        ),
+                      ),
+                    );
+                  },
+                  child: SizedBox(
+                    width: 110,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: SizedBox(
+                            height: 110,
+                            width: 110,
+                            child: CourseImage(
+                              short.image,
+                              width: 110,
+                              height: 110,
+                              fit: BoxFit.cover,
+                              title: short.shareTitle,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          short.shareTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.figtree(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: _ink,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

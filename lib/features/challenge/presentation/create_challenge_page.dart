@@ -1,5 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
 
 const _ink = Color(0xFF111827);
 const _gray = Color(0xFF4B5563);
@@ -23,7 +27,8 @@ class CreateChallengePage extends StatefulWidget {
 class _CreateChallengePageState extends State<CreateChallengePage> {
   final _title = TextEditingController(text: 'Build a Personal Portfolio');
   final _description = TextEditingController(
-    text: 'Create a responsive portfolio using HTML and CSS',
+    text:
+        'Create a responsive portfolio using HTML and CSS\n\nInclude an about section, three project cards and a contact form. Make it look great on mobile and desktop.',
   );
   final _requirements = TextEditingController(
     text:
@@ -43,8 +48,15 @@ class _CreateChallengePageState extends State<CreateChallengePage> {
 
   String _category = 'Web Development';
   String _difficulty = 'Beginner';
+  int _type = 0;
+  bool _materialsOpen = false;
+  String? _coverPath;
+  String? _coverName;
+  final _questions = <_ChallengeQuestion>[_ChallengeQuestion()];
   DateTime _deadline = DateTime(2026, 11, 15);
   TimeOfDay _time = const TimeOfDay(hour: 23, minute: 59);
+
+  static const _types = ['Video', 'Quiz', 'SVG', '.zip'];
 
   @override
   void dispose() {
@@ -53,6 +65,9 @@ class _CreateChallengePageState extends State<CreateChallengePage> {
     _requirements.dispose();
     for (final resource in _resources) {
       resource.dispose();
+    }
+    for (final question in _questions) {
+      question.dispose();
     }
     super.dispose();
   }
@@ -88,6 +103,19 @@ class _CreateChallengePageState extends State<CreateChallengePage> {
       'Dec',
     ];
     return '${_deadline.day} ${months[_deadline.month - 1]} ${_deadline.year}';
+  }
+
+  Future<void> _pickCover() async {
+    try {
+      final file = await ImagePicker().pickImage(source: ImageSource.gallery);
+      if (!mounted || file == null) return;
+      setState(() {
+        _coverPath = file.path;
+        _coverName = file.name;
+      });
+    } on PlatformException {
+      _note('Could not open your photos.');
+    }
   }
 
   void _note(String message) {
@@ -132,11 +160,26 @@ class _CreateChallengePageState extends State<CreateChallengePage> {
                     ),
                   ),
                   const SizedBox(height: 24),
+                  _coverPicker(),
+                  const SizedBox(height: 24),
                   _section('Challenge details'),
                   const SizedBox(height: 16),
                   _label('Challenge title'),
                   const SizedBox(height: 6),
                   _field(controller: _title),
+                  const SizedBox(height: 16),
+                  _label('Description / Instructions'),
+                  const SizedBox(height: 6),
+                  _field(controller: _description, lines: 4),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Be clear about the goal and what students need to build.',
+                    style: GoogleFonts.manrope(
+                      fontSize: 11,
+                      height: 1.4,
+                      color: _gray,
+                    ),
+                  ),
                   const SizedBox(height: 16),
                   _label('Subject / Category'),
                   const SizedBox(height: 6),
@@ -191,18 +234,20 @@ class _CreateChallengePageState extends State<CreateChallengePage> {
                     ],
                   ),
                   const SizedBox(height: 16),
-                  _label('Description / Instructions'),
+                  _label('Challenge type'),
                   const SizedBox(height: 6),
-                  _field(controller: _description, lines: 4),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Include an about section, three project cards and a contact form. Make it look great on mobile and desktop.\nBe clear about the goal and what students need to build.',
-                    style: GoogleFonts.manrope(
-                      fontSize: 11,
-                      height: 1.4,
-                      color: _gray,
-                    ),
+                  Row(
+                    children: [
+                      for (var i = 0; i < _types.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 8),
+                        _typeChip(i),
+                      ],
+                    ],
                   ),
+                  if (_types[_type] == 'Quiz') ...[
+                    const SizedBox(height: 16),
+                    _quizCard(),
+                  ],
                   const SizedBox(height: 20),
                   const Divider(height: 1, color: _line),
                   const SizedBox(height: 16),
@@ -259,39 +304,56 @@ class _CreateChallengePageState extends State<CreateChallengePage> {
                   const SizedBox(height: 20),
                   const Divider(height: 1, color: _line),
                   const SizedBox(height: 16),
-                  _section('Materials & resources'),
-                  const SizedBox(height: 16),
-                  _label('Challenge materials'),
-                  const SizedBox(height: 8),
-                  _uploadCard(),
-                  const SizedBox(height: 16),
-                  for (var i = 0; i < _resources.length; i++) ...[
-                    _resourceLabel(i),
-                    const SizedBox(height: 6),
-                    _field(controller: _resources[i], icon: Icons.link),
-                    const SizedBox(height: 12),
-                  ],
                   GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        _resources.add(TextEditingController());
-                      });
-                    },
+                    onTap: () =>
+                        setState(() => _materialsOpen = !_materialsOpen),
+                    behavior: HitTestBehavior.opaque,
                     child: Row(
                       children: [
-                        const Icon(Icons.add, size: 16, color: _goldInk),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Add another resource',
-                          style: GoogleFonts.manrope(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: _goldInk,
-                          ),
+                        Expanded(child: _section('Materials & resources')),
+                        Icon(
+                          _materialsOpen
+                              ? Icons.keyboard_arrow_up
+                              : Icons.keyboard_arrow_down,
+                          color: _ink,
                         ),
                       ],
                     ),
                   ),
+                  if (_materialsOpen) ...[
+                    const SizedBox(height: 16),
+                    _label('Challenge materials', markRequired: false),
+                    const SizedBox(height: 8),
+                    _uploadCard(),
+                    const SizedBox(height: 16),
+                    for (var i = 0; i < _resources.length; i++) ...[
+                      _resourceLabel(i),
+                      const SizedBox(height: 6),
+                      _field(controller: _resources[i], icon: Icons.link),
+                      const SizedBox(height: 12),
+                    ],
+                    GestureDetector(
+                      onTap: () {
+                        setState(() {
+                          _resources.add(TextEditingController());
+                        });
+                      },
+                      child: Row(
+                        children: [
+                          const Icon(Icons.add, size: 16, color: _goldInk),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Add another resource',
+                            style: GoogleFonts.manrope(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: _goldInk,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 20),
                   Container(
                     padding: const EdgeInsets.all(14),
@@ -329,6 +391,136 @@ class _CreateChallengePageState extends State<CreateChallengePage> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _coverPicker() {
+    final path = _coverPath;
+    if (path == null) {
+      return GestureDetector(
+        onTap: _pickCover,
+        child: CustomPaint(
+          painter: const _DashedRectPainter(),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+            child: Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF3F4F6),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.add, size: 18, color: _ink),
+                ),
+                const SizedBox(width: 12),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Upload challenge cover',
+                      style: GoogleFonts.manrope(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: _ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'JPG or PNG · 16:9 recommended',
+                      style: GoogleFonts.manrope(fontSize: 12, color: _soft),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _line),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          AspectRatio(
+            aspectRatio: 16 / 9,
+            child: Image.file(
+              File(path),
+              fit: BoxFit.cover,
+              width: double.infinity,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+            child: Column(
+              children: [
+                Text(
+                  _coverName ?? 'cover.jpg',
+                  style: GoogleFonts.manrope(fontSize: 13, color: _gray),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _coverAction(
+                        'Replace image',
+                        color: _ink,
+                        onTap: _pickCover,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _coverAction(
+                        'Remove',
+                        color: _required,
+                        onTap: () => setState(() {
+                          _coverPath = null;
+                          _coverName = null;
+                        }),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _coverAction(
+    String label, {
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 44,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: _line),
+        ),
+        child: Text(
+          label,
+          style: GoogleFonts.manrope(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: color,
+          ),
         ),
       ),
     );
@@ -481,6 +673,250 @@ class _CreateChallengePageState extends State<CreateChallengePage> {
     );
   }
 
+  Widget _typeChip(int index) {
+    final selected = index == _type;
+    return GestureDetector(
+      onTap: () => setState(() => _type = index),
+      child: Container(
+        width: index == 0 ? 71 : 53,
+        height: 42,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected ? _gold : const Color(0xFFE5E7EB),
+            width: selected ? 1.4 : 1,
+          ),
+        ),
+        child: Text(
+          _types[index],
+          style: GoogleFonts.manrope(
+            fontSize: 12,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: const Color(0xFF4B5563),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _quizCard() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: _line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.psychology_alt_outlined, size: 22, color: _gold),
+              const SizedBox(width: 8),
+              Text(
+                'Quiz',
+                style: GoogleFonts.manrope(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const Spacer(),
+              GestureDetector(
+                onTap: () =>
+                    setState(() => _questions.add(_ChallengeQuestion())),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _gold,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: const Color(0xFFFDE047)),
+                  ),
+                  child: Text(
+                    '+ Create',
+                    style: GoogleFonts.manrope(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          for (var q = 0; q < _questions.length; q++) ...[
+            const SizedBox(height: 16),
+            _questionBlock(_questions[q], q),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _questionBlock(_ChallengeQuestion draft, int index) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Icon(Icons.drag_indicator, size: 18, color: _soft),
+            const SizedBox(width: 6),
+            Text(
+              'Question ${index + 1}',
+              style: GoogleFonts.manrope(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: _ink,
+              ),
+            ),
+            const Spacer(),
+            if (_questions.length > 1)
+              GestureDetector(
+                onTap: () =>
+                    setState(() => _questions.removeAt(index).dispose()),
+                child: const Icon(Icons.close, size: 18, color: _soft),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        _field(controller: draft.prompt),
+        const SizedBox(height: 10),
+        for (var i = 0; i < draft.options.length; i++) ...[
+          _optionRow(draft, i),
+          const SizedBox(height: 8),
+        ],
+        GestureDetector(
+          onTap: () =>
+              setState(() => draft.options.add(TextEditingController())),
+          child: Text(
+            '+ Add option',
+            style: GoogleFonts.manrope(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: _gold,
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            const Icon(Icons.lightbulb_outline, size: 18, color: _gold),
+            const SizedBox(width: 6),
+            Text(
+              'Hint & Explanation',
+              style: GoogleFonts.manrope(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        _field(controller: draft.hint),
+        const SizedBox(height: 8),
+        _field(controller: draft.explanation),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Text(
+              'Quiz timer',
+              style: GoogleFonts.manrope(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const Spacer(),
+            Switch(
+              value: draft.timerOn,
+              activeThumbColor: Colors.white,
+              activeTrackColor: _gold,
+              onChanged: (value) => setState(() => draft.timerOn = value),
+            ),
+          ],
+        ),
+        Text(
+          'Set a time limit for this question only.',
+          style: GoogleFonts.manrope(fontSize: 12, color: _gray),
+        ),
+        if (draft.timerOn) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(child: _field(controller: draft.minutes)),
+              const SizedBox(width: 8),
+              Text(
+                'min',
+                style: GoogleFonts.manrope(fontSize: 12, color: _gray),
+              ),
+              const SizedBox(width: 12),
+              Expanded(child: _field(controller: draft.seconds)),
+              const SizedBox(width: 8),
+              Text(
+                'sec',
+                style: GoogleFonts.manrope(fontSize: 12, color: _gray),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Countdown starts when the learner opens this question.',
+            style: GoogleFonts.manrope(fontSize: 11, color: _soft),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _optionRow(_ChallengeQuestion draft, int index) {
+    final selected = draft.correct == index;
+    final letter = String.fromCharCode(65 + index);
+    return Row(
+      children: [
+        GestureDetector(
+          onTap: () => setState(() => draft.correct = index),
+          child: Container(
+            width: 32,
+            height: 32,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: selected ? const Color(0xFF22C55E) : _line,
+              ),
+            ),
+            child: Text(
+              letter,
+              style: GoogleFonts.manrope(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: selected ? const Color(0xFF16A34A) : _gray,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(child: _field(controller: draft.options[index])),
+        if (draft.options.length > 2)
+          GestureDetector(
+            onTap: () => setState(() {
+              draft.options.removeAt(index).dispose();
+              if (draft.correct >= draft.options.length) draft.correct = 0;
+            }),
+            child: const Padding(
+              padding: EdgeInsets.only(left: 6),
+              child: Icon(Icons.close, size: 16, color: _soft),
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _difficultyChip(String level) {
     final selected = level == _difficulty;
     return GestureDetector(
@@ -618,5 +1054,62 @@ class _CreateChallengePageState extends State<CreateChallengePage> {
         ),
       ),
     );
+  }
+}
+
+class _DashedRectPainter extends CustomPainter {
+  const _DashedRectPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = const Color(0xFFD1D5DB)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+    final path = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(16)),
+      );
+    const dash = 5.0;
+    const gap = 4.0;
+    for (final metric in path.computeMetrics()) {
+      var distance = 0.0;
+      while (distance < metric.length) {
+        final next = distance + dash;
+        canvas.drawPath(
+          metric.extractPath(distance, next.clamp(0, metric.length)),
+          paint,
+        );
+        distance = next + gap;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedRectPainter oldDelegate) => false;
+}
+
+class _ChallengeQuestion {
+  _ChallengeQuestion()
+    : options = List.generate(4, (_) => TextEditingController());
+
+  final prompt = TextEditingController();
+  final List<TextEditingController> options;
+  int correct = 0;
+  final hint = TextEditingController();
+  final explanation = TextEditingController();
+  bool timerOn = true;
+  final minutes = TextEditingController(text: '05');
+  final seconds = TextEditingController(text: '00');
+
+  void dispose() {
+    prompt.dispose();
+    for (final option in options) {
+      option.dispose();
+    }
+    hint.dispose();
+    explanation.dispose();
+    minutes.dispose();
+    seconds.dispose();
   }
 }

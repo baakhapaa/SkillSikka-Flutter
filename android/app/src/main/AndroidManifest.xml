@@ -2,6 +2,12 @@
     <!-- Location is used to auto-fill the address field on the signup forms. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Create Shorts opens the gallery. Android 13+ uses the system video
+         picker; older releases still need read access to show those videos. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
     <!--
       android:allowBackup="false" is required, not optional.
 

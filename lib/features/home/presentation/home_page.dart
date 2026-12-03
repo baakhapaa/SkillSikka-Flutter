@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:skillsikka/core/network/api_error.dart';
 import 'package:skillsikka/core/widgets/course_detail_view.dart';
 import 'package:skillsikka/core/widgets/course_grid_card.dart';
 import 'package:skillsikka/core/widgets/course_image.dart';
@@ -35,6 +36,15 @@ import 'package:skillsikka/features/bootcamp/data/bootcamp.dart';
 import 'package:skillsikka/features/bootcamp/data/bootcamp_api.dart';
 import 'package:skillsikka/features/bootcamp/presentation/bootcamp_page.dart';
 import 'package:skillsikka/features/home/data/advertisement_api.dart';
+import 'package:skillsikka/features/challenge/presentation/create_challenge_page.dart';
+import 'package:skillsikka/features/courses/data/course_builder_api.dart';
+import 'package:skillsikka/features/courses/data/course_summary.dart';
+import 'package:skillsikka/features/courses/data/my_courses_api.dart';
+import 'package:skillsikka/features/courses/presentation/course_builder_page.dart';
+import 'package:skillsikka/features/profile/data/profile_role.dart';
+import 'package:skillsikka/features/profile/data/user_profile.dart';
+import 'package:skillsikka/features/short/data/shorts_api.dart';
+import 'package:skillsikka/features/short/presentation/create_short_page.dart';
 
 const _cream = Color(0xFFFAF9F6);
 const _ink = Color(0xFF282828);
@@ -254,18 +264,23 @@ class _HomePageState extends State<HomePage>
       color: _cream,
       child: Row(
         children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: const BoxDecoration(
-              color: Color(0xFFEDEDEA),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.emoji_events_outlined,
-              color: Colors.black87,
-              size: 22,
-            ),
+          Consumer(
+            builder: (context, ref, _) {
+              final instructor =
+                  ref.watch(userProfileProvider).effectiveRole ==
+                  ProfileRole.instructor;
+              if (!instructor) {
+                return _buildIconButton(
+                  Icons.emoji_events_outlined,
+                  semanticLabel: 'Leaderboard',
+                );
+              }
+              return _buildIconButton(
+                Icons.add,
+                semanticLabel: 'Create',
+                onTap: () => _openCreateMenu(ref),
+              );
+            },
           ),
           const Spacer(),
           Image.asset(
@@ -295,6 +310,103 @@ class _HomePageState extends State<HomePage>
             },
           ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _openCreateMenu(WidgetRef ref) async {
+    final action = await showGeneralDialog<String>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Dismiss',
+      barrierColor: Colors.transparent,
+      pageBuilder: (dialogContext, _, _) {
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                onTap: () => Navigator.of(dialogContext).pop(),
+              ),
+            ),
+            Positioned(
+              left: 16,
+              top: MediaQuery.paddingOf(dialogContext).top + 64,
+              child: Material(
+                color: Colors.white,
+                elevation: 8,
+                borderRadius: BorderRadius.circular(16),
+                child: SizedBox(
+                  width: 196,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _CreateMenuRow(
+                        icon: Icons.play_circle_outline,
+                        label: 'Create Shorts',
+                        onTap: () => Navigator.of(dialogContext).pop('shorts'),
+                      ),
+                      _CreateMenuRow(
+                        icon: Icons.menu_book_outlined,
+                        label: 'Create Course',
+                        onTap: () => Navigator.of(dialogContext).pop('course'),
+                      ),
+                      _CreateMenuRow(
+                        icon: Icons.track_changes_outlined,
+                        label: 'Create Challenge',
+                        onTap: () =>
+                            Navigator.of(dialogContext).pop('challenge'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case 'shorts':
+        await _openCreateShort(ref);
+      case 'course':
+        final container = ProviderScope.containerOf(context);
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => CourseBuilderPage(
+              api: container.read(courseBuilderApiProvider),
+              instructorVerified: container
+                  .read(userProfileProvider)
+                  .canPublish,
+            ),
+          ),
+        );
+      case 'challenge':
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const CreateChallengePage()),
+        );
+    }
+  }
+
+  Future<void> _openCreateShort(WidgetRef ref) async {
+    final id = ref.read(userProfileProvider).id;
+    var courses = const <CourseSummary>[];
+    if (id != null) {
+      try {
+        final listed = await ref.read(myCoursesApiProvider).list(id);
+        courses = [
+          for (final course in listed)
+            if (course.isPublished) course,
+        ];
+      } on ApiException {
+        courses = const [];
+      }
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            CreateShortPage(api: ref.read(shortsApiProvider), courses: courses),
       ),
     );
   }
@@ -2243,6 +2355,42 @@ class _HomePageState extends State<HomePage>
       padding:
           padding ?? const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       child: child,
+    );
+  }
+}
+
+class _CreateMenuRow extends StatelessWidget {
+  const _CreateMenuRow({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: const Color(0xFF111827)),
+            const SizedBox(width: 10),
+            Text(
+              label,
+              style: GoogleFonts.figtree(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFF111827),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

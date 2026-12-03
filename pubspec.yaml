@@ -57,6 +57,7 @@ dependencies:
   video_player: ^2.8.6
   file_picker: ^10.3.10
   image_picker: ^1.1.2
+  permission_handler: ^11.4.0
 
   # Checkout. `url_launcher` opens the gateway in the phone's own browser rather
   # than an in-app WebView: eSewa hands off to its Android app and to bank OTP

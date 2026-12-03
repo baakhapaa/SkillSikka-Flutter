@@ -26,6 +26,8 @@
 	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Skill Sikka uses your location to fill in your address and show courses, bootcamps and events near you.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Skill Sikka needs access to your videos so you can upload a Short from your gallery.</string>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

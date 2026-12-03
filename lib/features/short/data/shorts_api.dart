@@ -123,6 +123,63 @@ class ShortsApi {
     );
   }
 
+  /// `POST /shorts/media/` — stores a gallery video or a cover and returns
+  /// its absolute URL. The route is described in
+  /// `docs/shorts-create-backend-gaps.md`; it is not on the server yet.
+  Future<String> uploadMedia({
+    required String path,
+    required String fileName,
+    required String kind,
+  }) async {
+    final body = await _client.postMultipart<Map<String, dynamic>>(
+      '/shorts/media/',
+      fields: {'kind': kind},
+      files: {'file': await MultipartFile.fromFile(path, filename: fileName)},
+    );
+    final url = body['url'];
+    if (url is! String || url.trim().isEmpty) {
+      throw const ApiException(
+        kind: ApiErrorKind.unknown,
+        message: 'The server returned an unexpected response.',
+      );
+    }
+    return url.trim();
+  }
+
+  /// Creates a short, or updates one already saved from this studio.
+  ///
+  /// Hashtags belong on [caption]. [courseId] is omitted when the instructor
+  /// did not link a course. [publish] is `is_published`.
+  Future<int> saveShort({
+    int? id,
+    required String title,
+    required String caption,
+    required String videoUrl,
+    String? thumbnailUrl,
+    int? courseId,
+    required bool publish,
+  }) async {
+    final cover = thumbnailUrl?.trim();
+    final data = <String, dynamic>{
+      'title': title,
+      'caption': caption,
+      'video_url': videoUrl,
+      'is_published': publish,
+      'thumbnail_url': ?(cover == null || cover.isEmpty ? null : cover),
+      'course': ?courseId,
+    };
+    final body = id == null
+        ? await _client.post<Map<String, dynamic>>('/shorts/', data: data)
+        : await _client.patch<Map<String, dynamic>>('/shorts/$id/', data: data);
+    final saved = body['id'];
+    if (saved is int) return saved;
+    if (saved is num) return saved.toInt();
+    throw const ApiException(
+      kind: ApiErrorKind.unknown,
+      message: 'The server returned an unexpected response.',
+    );
+  }
+
   static String? _query(String? value) {
     final trimmed = value?.trim();
     if (trimmed == null || trimmed.isEmpty) return null;

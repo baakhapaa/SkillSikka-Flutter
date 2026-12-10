@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -152,16 +153,32 @@ class _FakeCourseApi implements CourseBuilderApi {
   @override
   Future<String> uploadLessonAsset({
     required int courseId,
-    required Uint8List bytes,
     required String fileName,
+    Uint8List? bytes,
+    String? path,
     void Function(int sent, int total)? onProgress,
+    void Function(int confirmed)? onConfirmed,
+    CancelToken? cancelToken,
+    int startAt = 0,
+    String? uploadId,
   }) async {
     uploads += 1;
+    final length = bytes?.length ?? 1;
+    final begin = startAt.clamp(0, length);
+    onProgress?.call(begin + ((length - begin) ~/ 2), length);
+    if (holdUpload != null) await holdUpload!.future;
+    if (cancelToken?.isCancelled ?? false) {
+      throw const ApiException(kind: ApiErrorKind.cancelled);
+    }
     if (failUpload) {
       throw const ApiException(kind: ApiErrorKind.unknown, statusCode: 404);
     }
+    onProgress?.call(length, length);
     return 'https://example.com/$fileName';
   }
+
+  /// When set, [uploadLessonAsset] waits here after the first progress tick.
+  Completer<void>? holdUpload;
 
   /// Every cover that went up, in order.
   final List<({int courseId, String fileName})> coverUploads = [];
@@ -292,6 +309,7 @@ class _FakeCourseApi implements CourseBuilderApi {
     required Uint8List bytes,
     required String fileName,
     void Function(int sent, int total)? onProgress,
+    CancelToken? cancelToken,
   }) {
     if (kind == 'cover') {
       return uploadCover(courseId: courseId, bytes: bytes, fileName: fileName);
@@ -307,6 +325,8 @@ class _FakeCourseApi implements CourseBuilderApi {
       courseId: courseId,
       bytes: bytes,
       fileName: fileName,
+      onProgress: onProgress,
+      cancelToken: cancelToken,
     );
   }
 
@@ -523,8 +543,8 @@ void main() {
       matching: find.byType(TextFormField),
     );
     await tester.enterText(fields.at(0), 'Line and shape');
-    await tester.enterText(fields.at(1), '09:30');
-    await tester.enterText(fields.at(2), 'https://example.com/a.mp4');
+    await tester.enterText(fields.at(1), 'https://example.com/a.mp4');
+    await tester.enterText(fields.at(2), '09:30');
     await tester.pump();
 
     await tester.tap(find.text('Save lesson'));
@@ -542,6 +562,67 @@ void main() {
     // The row prints the duration it was given, not a placeholder.
     expect(find.textContaining('09:30'), findsOneWidget);
   });
+
+  testWidgets(
+    'a picked video shows upload progress before the lesson is created',
+    (tester) async {
+      final api = _FakeCourseApi()..holdUpload = Completer<void>();
+      final previous = FilePicker.platform;
+      FilePicker.platform = _FakeFilePicker(
+        FilePickerResult([
+          PlatformFile(
+            name: 'clip.mp4',
+            size: 128 * 1024 * 1024,
+            bytes: Uint8List(128),
+          ),
+        ]),
+      );
+      addTearDown(() => FilePicker.platform = previous);
+
+      await tester.pumpWidget(_app(api));
+      await _title(tester, 'Illustration');
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      await _addModule(tester, 'Getting Started');
+      await tester.tap(find.text('Add lesson'));
+      await tester.pumpAndSettle();
+
+      final fields = find.descendant(
+        of: find.byType(LessonEditorSheet),
+        matching: find.byType(TextFormField),
+      );
+      await tester.enterText(fields.at(0), 'Chinese');
+      await tester.enterText(fields.at(1), '09:30');
+      await tester.ensureVisible(find.text('Upload Video'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Upload Video'));
+      await tester.pumpAndSettle();
+      expect(find.text('clip.mp4'), findsOneWidget);
+      await tester.ensureVisible(find.text('Save lesson'));
+      await tester.tap(find.text('Save lesson'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(find.byType(LessonEditorSheet), findsNothing);
+      expect(find.text('Chinese'), findsOneWidget);
+      expect(find.text('Uploading video'), findsOneWidget);
+      expect(find.text('50%'), findsOneWidget);
+      expect(find.text('Pause upload'), findsOneWidget);
+      expect(api.createdLessons, isEmpty);
+
+      api.holdUpload!.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(api.createdLessons, hasLength(1));
+      expect(
+        api.createdLessons.single.lesson.contentUrl,
+        'https://example.com/clip.mp4',
+      );
+      expect(find.text('Uploading video'), findsNothing);
+      expect(find.textContaining('09:30'), findsOneWidget);
+    },
+  );
 
   testWidgets('a lesson carries resources, attached once the lesson exists', (
     tester,
@@ -582,8 +663,8 @@ void main() {
       matching: find.byType(TextFormField),
     );
     await tester.enterText(fields.at(0), 'Line and shape');
-    await tester.enterText(fields.at(1), '09:30');
-    await tester.enterText(fields.at(2), 'https://example.com/a.mp4');
+    await tester.enterText(fields.at(1), 'https://example.com/a.mp4');
+    await tester.enterText(fields.at(2), '09:30');
     await tester.pump();
 
     // The block sits under the content fields, so on the default surface it is
@@ -658,8 +739,8 @@ void main() {
       matching: find.byType(TextFormField),
     );
     await tester.enterText(fields.at(0), 'Line and shape');
-    await tester.enterText(fields.at(1), '09:30');
-    await tester.enterText(fields.at(2), 'https://example.com/a.mp4');
+    await tester.enterText(fields.at(1), 'https://example.com/a.mp4');
+    await tester.enterText(fields.at(2), '09:30');
     await tester.pump();
 
     // The block sits under the content fields, so on the default surface it is
@@ -701,8 +782,8 @@ void main() {
       matching: find.byType(TextFormField),
     );
     await tester.enterText(fields.at(0), 'Something');
-    await tester.enterText(fields.at(1), 'abc');
-    await tester.enterText(fields.at(2), 'https://example.com/a.mp4');
+    await tester.enterText(fields.at(1), 'https://example.com/a.mp4');
+    await tester.enterText(fields.at(2), 'abc');
     await tester.pump();
 
     await tester.tap(find.text('Save lesson'));

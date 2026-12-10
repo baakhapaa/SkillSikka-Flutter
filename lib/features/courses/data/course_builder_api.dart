@@ -1,11 +1,15 @@
+import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/network/api_error.dart';
 import '../../../core/widgets/course_detail_view.dart' show CourseResource;
 import 'course_draft.dart';
 import 'course_resources_api.dart' show tryParseCourseResource;
+import 'lesson_file.dart' if (dart.library.html) 'lesson_file_web.dart';
 
 /// Writes for the course builder.
 ///
@@ -172,18 +176,76 @@ class CourseBuilderApi {
   );
 
   /// Uploads one lesson asset and returns the URL to store in `content_url`.
+  ///
+  /// A [path] is streamed from disk in pieces. [startAt] is how many bytes the
+  /// server already kept, so a paused upload continues there instead of from
+  /// the start. [bytes] is only for a pick that has no path.
   Future<String> uploadLessonAsset({
     required int courseId,
-    required Uint8List bytes,
     required String fileName,
+    Uint8List? bytes,
+    String? path,
     void Function(int sent, int total)? onProgress,
-  }) => uploadCourseAsset(
-    courseId: courseId,
-    kind: 'lesson',
-    bytes: bytes,
-    fileName: fileName,
-    onProgress: onProgress,
-  );
+    void Function(int confirmed)? onConfirmed,
+    CancelToken? cancelToken,
+    int startAt = 0,
+    String? uploadId,
+  }) async {
+    final hasPath = path != null && path.isNotEmpty;
+    if (!hasPath && (bytes == null || bytes.isEmpty)) {
+      throw ArgumentError('A lesson upload needs a file path or its bytes.');
+    }
+    final length = hasPath ? await lessonFileLength(path) : bytes!.length;
+    final id = (uploadId == null || uploadId.isEmpty)
+        ? '${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}'
+              '${Random().nextInt(1 << 32).toRadixString(16)}'
+        : uploadId;
+    var offset = startAt;
+    if (offset < 0) offset = 0;
+    if (offset > length) offset = length;
+    while (offset < length) {
+      if (cancelToken?.isCancelled ?? false) {
+        throw const ApiException(kind: ApiErrorKind.cancelled);
+      }
+      final end = min(offset + lessonChunkBytes, length);
+      final chunk = hasPath
+          ? lessonFileChunk(path, fileName, offset, end)
+          : MultipartFile.fromBytes(
+              bytes!.sublist(offset, end),
+              filename: fileName,
+            );
+      final body = await _client.postMultipart<Map<String, dynamic>>(
+        '/courses/$courseId/assets/',
+        fields: {
+          'kind': 'lesson',
+          'upload_id': id,
+          'offset': '$offset',
+          'total': '$length',
+        },
+        files: {'file': chunk},
+        onSendProgress: (sent, _) {
+          final absolute = offset + sent;
+          onProgress?.call(absolute > length ? length : absolute, length);
+        },
+        cancelToken: cancelToken,
+      );
+      final url = body['url'];
+      if (url is String && url.trim().isNotEmpty) {
+        onConfirmed?.call(length);
+        onProgress?.call(length, length);
+        return url.trim();
+      }
+      final received = body['received'];
+      final next = received is int ? received : end;
+      if (next <= offset) {
+        throw StateError('Lesson upload did not advance.');
+      }
+      offset = next;
+      onConfirmed?.call(offset);
+      onProgress?.call(offset, length);
+    }
+    throw StateError('Lesson upload finished without a URL.');
+  }
 
   /// Uploads one **resource** file — a worksheet, a template, a starter pack.
   ///
@@ -316,12 +378,14 @@ class CourseBuilderApi {
     required Uint8List bytes,
     required String fileName,
     void Function(int sent, int total)? onProgress,
+    CancelToken? cancelToken,
   }) async {
     final body = await _client.postMultipart<Map<String, dynamic>>(
       '/courses/$courseId/assets/',
       fields: {'kind': kind},
       files: {'file': filePart(bytes: bytes, fileName: fileName)},
       onSendProgress: onProgress,
+      cancelToken: cancelToken,
     );
     final url = body['url'] ?? body['asset_url'] ?? body['file_url'];
     if (url is! String || url.trim().isEmpty) {
@@ -467,3 +531,7 @@ class CourseBuilderApi {
 final courseBuilderApiProvider = Provider<CourseBuilderApi>(
   (ref) => CourseBuilderApi(ref.watch(apiClientProvider)),
 );
+
+/// How much of a lesson video is sent in one request. A pause keeps every
+/// finished piece, so resume continues from the last one instead of byte 0.
+const lessonChunkBytes = 4 * 1024 * 1024;

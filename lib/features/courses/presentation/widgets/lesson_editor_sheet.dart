@@ -1,8 +1,10 @@
-import 'dart:typed_data';
+import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:video_player/video_player.dart';
 
 import '../../../../core/network/api_error.dart';
 // Only the row style: this file's `CourseLesson` is the builder's draft type,
@@ -105,13 +107,42 @@ class PendingResource {
   final int? sizeBytes;
 }
 
+/// A video chosen in the sheet and not yet sent.
+///
+/// The curriculum shows the lesson immediately and uploads this afterwards, so
+/// the progress row can sit under the lesson name instead of blocking the sheet.
+class PendingLessonVideo {
+  const PendingLessonVideo({
+    required this.fileName,
+    required this.sizeBytes,
+    this.path,
+    this.bytes,
+  });
+
+  /// Filesystem path. The upload streams this, so a large video is not copied
+  /// into memory. Null only when the picker could not give a path.
+  final String? path;
+
+  /// In-memory fallback for tests and web, where there is no readable path.
+  final Uint8List? bytes;
+  final String fileName;
+  final int sizeBytes;
+}
+
 class LessonSaved extends LessonSheetResult {
-  const LessonSaved(this.lesson, {this.resources = const <PendingResource>[]});
+  const LessonSaved(
+    this.lesson, {
+    this.resources = const <PendingResource>[],
+    this.video,
+  });
 
   final CourseLesson lesson;
 
   /// Files to attach to the lesson once it has an id. Empty on most lessons.
   final List<PendingResource> resources;
+
+  /// Set when the instructor picked a file. Null for a link or an unchanged video.
+  final PendingLessonVideo? video;
 }
 
 class LessonDeleted extends LessonSheetResult {
@@ -120,22 +151,9 @@ class LessonDeleted extends LessonSheetResult {
 
 /// Add / edit one lesson.
 class LessonEditorSheet extends StatefulWidget {
-  const LessonEditorSheet({
-    super.key,
-    this.initial,
-    required this.onUpload,
-    this.onUploadResources,
-  });
+  const LessonEditorSheet({super.key, this.initial, this.onUploadResources});
 
   final CourseLesson? initial;
-
-  /// Uploads a picked file and answers the URL to store on the lesson.
-  ///
-  /// Injected rather than reached for through a provider: the sheet is also
-  /// pumped bare by tests, and the one thing it needs from the network is this
-  /// call. It throws [ApiException] on failure, which the sheet turns into an
-  /// inline message instead of closing over a lost lesson.
-  final Future<String> Function(Uint8List bytes, String fileName) onUpload;
 
   /// Uploads one **batch** of resource files — the same route with
   /// `kind=resource`, which is why it is a second callback rather than a second
@@ -152,7 +170,6 @@ class LessonEditorSheet extends StatefulWidget {
   static Future<LessonSheetResult?> show(
     BuildContext context, {
     CourseLesson? initial,
-    required Future<String> Function(Uint8List bytes, String fileName) onUpload,
     Future<List<String?>> Function(List<PickedFile> files)? onUploadResources,
   }) {
     return showModalBottomSheet<LessonSheetResult>(
@@ -164,7 +181,6 @@ class LessonEditorSheet extends StatefulWidget {
       ),
       builder: (context) => LessonEditorSheet(
         initial: initial,
-        onUpload: onUpload,
         onUploadResources: onUploadResources,
       ),
     );
@@ -210,7 +226,10 @@ class _LessonEditorSheetState extends State<LessonEditorSheet> {
   /// recording actually has; a link is the fallback for anything already hosted.
   _ContentSource _source = _ContentSource.upload;
   PlatformFile? _picked;
-  bool _uploading = false;
+
+  /// True while the gallery is copying a large video, and while its length is
+  /// being read. The card says so, instead of looking frozen.
+  bool _preparing = false;
 
   /// Files attached to this lesson, already uploaded and waiting for the lesson
   /// row to exist. See [PendingResource].
@@ -255,6 +274,7 @@ class _LessonEditorSheetState extends State<LessonEditorSheet> {
   }
 
   Future<void> _save() async {
+    if (_preparing) return;
     final title = _title.text.trim();
     if (title.isEmpty) {
       setState(() => _error = 'Give this lesson a title.');
@@ -267,6 +287,7 @@ class _LessonEditorSheetState extends State<LessonEditorSheet> {
     }
 
     String? contentUrl;
+    PendingLessonVideo? video;
     if (_kind.usesBody) {
       if (_body.text.trim().isEmpty) {
         setState(() => _error = 'Add the lesson text.');
@@ -281,37 +302,26 @@ class _LessonEditorSheetState extends State<LessonEditorSheet> {
     } else {
       final picked = _picked;
       if (picked == null) {
-        setState(() => _error = 'Choose a file, or paste a link instead.');
-        return;
+        if ((widget.initial?.contentUrl ?? '').isEmpty) {
+          setState(() => _error = 'Choose a file, or paste a link instead.');
+          return;
+        }
+        contentUrl = widget.initial?.contentUrl;
+      } else {
+        final path = picked.path;
+        final bytes = picked.bytes;
+        final hasPath = path != null && path.isNotEmpty && !kIsWeb;
+        if (!hasPath && bytes == null) {
+          setState(() => _error = 'That file could not be read. Try another.');
+          return;
+        }
+        video = PendingLessonVideo(
+          path: hasPath ? path : null,
+          bytes: hasPath ? null : bytes,
+          fileName: picked.name,
+          sizeBytes: picked.size > 0 ? picked.size : (bytes?.length ?? 0),
+        );
       }
-      final bytes = picked.bytes;
-      if (bytes == null) {
-        setState(() => _error = 'That file could not be read. Try another.');
-        return;
-      }
-      setState(() {
-        _uploading = true;
-        _error = null;
-      });
-      try {
-        contentUrl = await widget.onUpload(bytes, picked.name);
-      } on ApiException catch (error) {
-        if (!mounted) return;
-        setState(() {
-          _uploading = false;
-          _error = _uploadMessage(error);
-        });
-        return;
-      } on Object {
-        if (!mounted) return;
-        setState(() {
-          _uploading = false;
-          _error = 'The upload did not finish. Try again, or paste a link.';
-        });
-        return;
-      }
-      if (!mounted) return;
-      setState(() => _uploading = false);
     }
 
     final lesson = CourseLesson(
@@ -330,6 +340,7 @@ class _LessonEditorSheetState extends State<LessonEditorSheet> {
       LessonSaved(
         lesson,
         resources: List<PendingResource>.unmodifiable(_attachments),
+        video: video,
       ),
     );
   }
@@ -452,18 +463,56 @@ class _LessonEditorSheetState extends State<LessonEditorSheet> {
   }
 
   Future<void> _pickFile() async {
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: _allowedExtensions,
-      // Bytes, not a path: on web a picked file's path is a blob URL nothing
-      // else can read, so a path-only pick would upload nothing.
-      withData: true,
-    );
-    if (result == null || result.files.isEmpty) return;
-    setState(() {
-      _picked = result.files.single;
-      _error = null;
-    });
+    if (_preparing) return;
+    setState(() => _preparing = true);
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: _allowedExtensions,
+        // A video is streamed from its path. Loading it with `withData` copies
+        // the whole file into RAM, which closes the app around 200 MB.
+        withData: kIsWeb || _kind != LessonKind.video,
+      );
+      if (!mounted) return;
+      if (result == null || result.files.isEmpty) {
+        setState(() => _preparing = false);
+        return;
+      }
+      final file = result.files.single;
+      final path = file.path;
+      if (_kind == LessonKind.video &&
+          path != null &&
+          path.isNotEmpty &&
+          !kIsWeb) {
+        await _fillDuration(path);
+      }
+      if (!mounted) return;
+      setState(() {
+        _picked = file;
+        _preparing = false;
+        _error = null;
+      });
+    } on Object {
+      if (mounted) setState(() => _preparing = false);
+    }
+  }
+
+  /// Reads the video length into the duration field. A failure leaves the
+  /// field as the instructor typed it; the file itself is still kept.
+  Future<void> _fillDuration(String path) async {
+    final controller = VideoPlayerController.file(File(path));
+    try {
+      await controller.initialize();
+      if (!mounted) return;
+      final length = controller.value.duration;
+      if (length > Duration.zero) {
+        _duration.text = _format(length);
+      }
+    } on Object {
+      // The player could not open this file. The instructor can type a length.
+    } finally {
+      await controller.dispose();
+    }
   }
 
   List<String> get _allowedExtensions => switch (_kind) {
@@ -649,14 +698,6 @@ class _LessonEditorSheetState extends State<LessonEditorSheet> {
                     // `_kind` survives for one reason: a lesson that already
                     // exists as `pdf`/`text` on the server keeps its type when
                     // edited, rather than being silently rewritten to video.
-                    LabeledTextField(
-                      label: 'Duration',
-                      hint: '09:30',
-                      controller: _duration,
-                      requiredField: true,
-                      keyboardType: TextInputType.datetime,
-                    ),
-                    const SizedBox(height: 14),
                     if (_kind.usesBody) ...[
                       LabeledTextField(
                         label: 'Lesson text',
@@ -720,8 +761,11 @@ class _LessonEditorSheetState extends State<LessonEditorSheet> {
                           formats: _uploadFormats,
                           asset: 'assets/figma/signup_file_text.svg',
                           pickedFile: _picked,
-                          onTap: _uploading ? () {} : _pickFile,
-                          onClear: () => setState(() => _picked = null),
+                          busy: _preparing,
+                          onTap: _preparing ? () {} : _pickFile,
+                          onClear: _preparing
+                              ? () {}
+                              : () => setState(() => _picked = null),
                           // A lesson is a video — see the note where the
                           // content-type picker used to be.
                           actionLabel: 'Upload Video',
@@ -735,6 +779,14 @@ class _LessonEditorSheetState extends State<LessonEditorSheet> {
                           keyboardType: TextInputType.url,
                         ),
                     ],
+                    const SizedBox(height: 14),
+                    LabeledTextField(
+                      label: 'Duration',
+                      hint: '09:30',
+                      controller: _duration,
+                      requiredField: true,
+                      keyboardType: TextInputType.datetime,
+                    ),
                     const SizedBox(height: 8),
                     Row(
                       children: [
@@ -798,10 +850,7 @@ class _LessonEditorSheetState extends State<LessonEditorSheet> {
                     width: double.infinity,
                     height: 52,
                     child: FilledButton(
-                      // Disabled while the file is in flight: a second tap
-                      // would upload the same bytes again and the lesson would
-                      // be created twice.
-                      onPressed: _uploading ? null : _save,
+                      onPressed: _preparing ? null : _save,
                       style: FilledButton.styleFrom(
                         backgroundColor: builderYellow,
                         foregroundColor: builderInk,
@@ -811,22 +860,13 @@ class _LessonEditorSheetState extends State<LessonEditorSheet> {
                         disabledBackgroundColor: builderYellow,
                         disabledForegroundColor: builderInk,
                       ),
-                      child: _uploading
-                          ? const SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.5,
-                                color: builderInk,
-                              ),
-                            )
-                          : Text(
-                              'Save lesson',
-                              style: GoogleFonts.manrope(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
+                      child: Text(
+                        'Save lesson',
+                        style: GoogleFonts.manrope(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
                   ),
                   if (widget.initial != null)

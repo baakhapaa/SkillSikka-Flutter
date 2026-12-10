@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -5,6 +7,30 @@ import '../../../quiz/data/module_quiz.dart';
 import '../../data/course_draft.dart';
 import 'builder_tokens.dart';
 import 'prompt_dialog.dart';
+
+/// What the curriculum draws under a lesson name while its video is in flight.
+class LessonUploadSnapshot {
+  const LessonUploadSnapshot({
+    required this.sent,
+    required this.total,
+    required this.started,
+    this.paused = false,
+    this.failed = false,
+  });
+
+  final int sent;
+  final int total;
+  final DateTime started;
+  final bool paused;
+  final bool failed;
+
+  double get fraction {
+    if (total <= 0) return 0;
+    return (sent / total).clamp(0, 1);
+  }
+
+  int get percent => (fraction * 100).round();
+}
 
 /// Step 2 — modules and their lessons.
 ///
@@ -27,6 +53,9 @@ class CourseCurriculumStep extends StatelessWidget {
     required this.quizFor,
     required this.onReorderModules,
     required this.onReorderLessons,
+    this.uploadFor,
+    this.onPauseUpload,
+    this.onResumeUpload,
   });
 
   final ValueNotifier<CourseDraft> draft;
@@ -42,6 +71,9 @@ class CourseCurriculumStep extends StatelessWidget {
   final void Function(int oldIndex, int newIndex) onReorderModules;
   final void Function(String moduleKey, int oldIndex, int newIndex)
   onReorderLessons;
+  final LessonUploadSnapshot? Function(String lessonKey)? uploadFor;
+  final void Function(String lessonKey)? onPauseUpload;
+  final void Function(String lessonKey)? onResumeUpload;
 
   @override
   Widget build(BuildContext context) {
@@ -106,6 +138,9 @@ class CourseCurriculumStep extends StatelessWidget {
                   },
                   onReorderLessons: (oldIndex, newIndex) =>
                       onReorderLessons(module.key, oldIndex, newIndex),
+                  uploadFor: uploadFor,
+                  onPauseUpload: onPauseUpload,
+                  onResumeUpload: onResumeUpload,
                 );
               },
             ),
@@ -218,6 +253,9 @@ class _ModuleCard extends StatelessWidget {
     required this.quiz,
     required this.onAddQuiz,
     required this.onEditQuiz,
+    this.uploadFor,
+    this.onPauseUpload,
+    this.onResumeUpload,
   });
 
   final CourseModule module;
@@ -231,6 +269,9 @@ class _ModuleCard extends StatelessWidget {
   final ModuleQuiz? quiz;
   final VoidCallback onAddQuiz;
   final VoidCallback onEditQuiz;
+  final LessonUploadSnapshot? Function(String lessonKey)? uploadFor;
+  final void Function(String lessonKey)? onPauseUpload;
+  final void Function(String lessonKey)? onResumeUpload;
 
   @override
   Widget build(BuildContext context) {
@@ -331,6 +372,13 @@ class _ModuleCard extends StatelessWidget {
                   lesson: lesson,
                   index: lessonIndex,
                   isLast: lessonIndex == module.lessons.length - 1,
+                  upload: uploadFor?.call(lesson.key),
+                  onPauseUpload: onPauseUpload == null
+                      ? null
+                      : () => onPauseUpload!(lesson.key),
+                  onResumeUpload: onResumeUpload == null
+                      ? null
+                      : () => onResumeUpload!(lesson.key),
                   onTap: () => onEditLesson(lesson),
                   onDelete: () => onDeleteLesson(lesson),
                 );
@@ -355,6 +403,9 @@ class _LessonRow extends StatelessWidget {
     required this.isLast,
     required this.onTap,
     required this.onDelete,
+    this.upload,
+    this.onPauseUpload,
+    this.onResumeUpload,
   });
 
   final CourseLesson lesson;
@@ -362,6 +413,9 @@ class _LessonRow extends StatelessWidget {
   final bool isLast;
   final VoidCallback onTap;
   final VoidCallback onDelete;
+  final LessonUploadSnapshot? upload;
+  final VoidCallback? onPauseUpload;
+  final VoidCallback? onResumeUpload;
 
   @override
   Widget build(BuildContext context) {
@@ -406,29 +460,36 @@ class _LessonRow extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text.rich(
-                      TextSpan(
-                        style: GoogleFonts.figtree(
-                          fontSize: 10,
-                          color: builderMuted,
-                        ),
-                        children: [
-                          TextSpan(text: '${lesson.kind.tag} · '),
-                          TextSpan(text: lesson.durationLabel),
-                          if (lesson.isPreview)
-                            TextSpan(
-                              text: ' · Free preview',
-                              style: GoogleFonts.figtree(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w600,
-                                color: builderYellow,
+                    if (upload != null)
+                      _UploadProgress(
+                        upload: upload!,
+                        onPause: onPauseUpload,
+                        onResume: onResumeUpload,
+                      )
+                    else
+                      Text.rich(
+                        TextSpan(
+                          style: GoogleFonts.figtree(
+                            fontSize: 10,
+                            color: builderMuted,
+                          ),
+                          children: [
+                            TextSpan(text: '${lesson.kind.tag} · '),
+                            TextSpan(text: lesson.durationLabel),
+                            if (lesson.isPreview)
+                              TextSpan(
+                                text: ' · Free preview',
+                                style: GoogleFonts.figtree(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                  color: builderYellow,
+                                ),
                               ),
-                            ),
-                        ],
+                          ],
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
                   ],
                 ),
               ),
@@ -553,6 +614,152 @@ class _QuizTile extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _UploadProgress extends StatefulWidget {
+  const _UploadProgress({
+    required this.upload,
+    required this.onPause,
+    required this.onResume,
+  });
+
+  final LessonUploadSnapshot upload;
+  final VoidCallback? onPause;
+  final VoidCallback? onResume;
+
+  @override
+  State<_UploadProgress> createState() => _UploadProgressState();
+}
+
+class _UploadProgressState extends State<_UploadProgress> {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final upload = widget.upload;
+    final total = upload.total <= 0 ? 1 : upload.total;
+    final paused = upload.paused;
+    final failed = upload.failed;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, right: 8, bottom: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  failed ? 'Upload did not finish' : 'Uploading video',
+                  style: GoogleFonts.manrope(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: builderInk,
+                  ),
+                ),
+              ),
+              if (!failed)
+                Text(
+                  '${upload.percent}%',
+                  style: GoogleFonts.manrope(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFFB8860B),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: LinearProgressIndicator(
+              value: failed ? 0 : upload.fraction,
+              minHeight: 6,
+              backgroundColor: const Color(0xFFE7E5F0),
+              color: builderYellow,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${_megabytes(upload.sent)} of ${_megabytes(total)}',
+                  style: GoogleFonts.figtree(fontSize: 11, color: builderGray),
+                ),
+              ),
+              if (!failed && !paused)
+                Text(
+                  _timeLeft(upload),
+                  style: GoogleFonts.figtree(fontSize: 11, color: builderGray),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            height: 40,
+            child: TextButton(
+              onPressed: failed || paused ? widget.onResume : widget.onPause,
+              style: TextButton.styleFrom(
+                backgroundColor: const Color(0xFFF3F1F8),
+                foregroundColor: const Color(0xFF9A7209),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              child: Text(
+                failed
+                    ? 'Try again'
+                    : paused
+                    ? 'Resume upload'
+                    : 'Pause upload',
+                style: GoogleFonts.manrope(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _megabytes(int bytes) {
+    final mb = bytes / (1024 * 1024);
+    if (mb >= 10) return '${mb.round()} MB';
+    if (mb >= 1) return '${mb.toStringAsFixed(0)} MB';
+    return '${mb.toStringAsFixed(1)} MB';
+  }
+
+  static String _timeLeft(LessonUploadSnapshot upload) {
+    if (upload.sent <= 0 || upload.total <= upload.sent) return '';
+    final elapsed = DateTime.now().difference(upload.started);
+    if (elapsed.inMilliseconds < 400) return '';
+    final rate = upload.sent / elapsed.inMilliseconds;
+    if (rate <= 0) return '';
+    final left = Duration(
+      milliseconds: ((upload.total - upload.sent) / rate).round(),
+    );
+    if (left.inHours >= 1) return 'About ${left.inHours} hr left';
+    if (left.inMinutes >= 1) return 'About ${left.inMinutes} min left';
+    if (left.inSeconds < 5) return 'A few seconds left';
+    return 'About ${left.inSeconds} sec left';
   }
 }
 

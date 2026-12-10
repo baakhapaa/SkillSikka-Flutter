@@ -21,6 +21,7 @@ class UploadCard extends StatelessWidget {
     this.requiredField = false,
     this.removeTooltip = 'Remove file',
     this.actionLabel = 'Upload Document',
+    this.busy = false,
   });
 
   /// Label above the card, e.g. `Student ID Card`.
@@ -50,6 +51,10 @@ class UploadCard extends StatelessWidget {
   /// instructor to upload a document that the player cannot play.
   final String actionLabel;
 
+  /// The file is chosen but not ready to show yet, such as a large video still
+  /// being copied onto the phone.
+  final bool busy;
+
   @override
   Widget build(BuildContext context) {
     final hasFile = pickedFile != null;
@@ -77,7 +82,7 @@ class UploadCard extends StatelessWidget {
         const SizedBox(height: 8),
         GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: onTap,
+          onTap: busy ? () {} : onTap,
           child: Container(
             width: double.infinity,
             padding: const EdgeInsets.all(20),
@@ -86,12 +91,38 @@ class UploadCard extends StatelessWidget {
               border: Border.all(color: const Color(0xFFE6B800)),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: hasFile ? _pickedState() : _emptyState(),
+            child: busy
+                ? _busyState()
+                : hasFile
+                ? _pickedState()
+                : _emptyState(),
           ),
         ),
       ],
     );
   }
+
+  Widget _busyState() => const Column(
+    children: [
+      SizedBox(
+        width: 28,
+        height: 28,
+        child: CircularProgressIndicator(
+          strokeWidth: 2.5,
+          color: Color(0xFFE6B800),
+        ),
+      ),
+      SizedBox(height: 12),
+      Text(
+        'Preparing video…',
+        style: TextStyle(
+          color: Color(0xFF2F2600),
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    ],
+  );
 
   Widget _emptyState() => Column(
     children: [

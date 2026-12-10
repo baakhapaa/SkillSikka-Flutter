@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -111,6 +113,9 @@ class _CourseBuilderPageState extends State<CourseBuilderPage> {
   /// at the old name and the modules would split on the next reload.
   final Map<String, String?> _syncedSection = {};
 
+  /// In-flight lesson videos, keyed by [CourseLesson.key].
+  final Map<String, _LessonUpload> _uploads = {};
+
   /// One quiz per module, keyed the same way [CourseModule.key] is.
   ///
   /// Kept off the draft because a quiz is not a lesson. The server stores it
@@ -165,6 +170,9 @@ class _CourseBuilderPageState extends State<CourseBuilderPage> {
 
   @override
   void dispose() {
+    for (final job in _uploads.values) {
+      job.token.cancel();
+    }
     _draft.removeListener(_onDraftChanged);
     _draft.dispose();
     _title.dispose();
@@ -1007,6 +1015,17 @@ class _CourseBuilderPageState extends State<CourseBuilderPage> {
   // ── curriculum mutations ──────────────────────────────────────────────────
 
   /// The order a lesson would take if appended to [moduleKey].
+  int _orderOf(String moduleKey, String lessonKey) {
+    var order = 0;
+    for (final module in _draft.value.modules) {
+      for (final lesson in module.lessons) {
+        order += 1;
+        if (module.key == moduleKey && lesson.key == lessonKey) return order;
+      }
+    }
+    return order + 1;
+  }
+
   int _appendOrder(String moduleKey) {
     var order = 0;
     for (final module in _draft.value.modules) {
@@ -1119,11 +1138,6 @@ class _CourseBuilderPageState extends State<CourseBuilderPage> {
 
     final result = await LessonEditorSheet.show(
       context,
-      onUpload: (bytes, fileName) => widget.api.uploadLessonAsset(
-        courseId: id,
-        bytes: bytes,
-        fileName: fileName,
-      ),
       onUploadResources: (files) => widget.api.uploadCourseAssets(
         courseId: id,
         kind: 'resource',
@@ -1132,6 +1146,19 @@ class _CourseBuilderPageState extends State<CourseBuilderPage> {
     );
     if (result is! LessonSaved || !mounted) return;
     final lesson = result.lesson;
+    final video = result.video;
+    if (video != null) {
+      _replaceLessons(moduleKey, (lessons) => [...lessons, lesson]);
+      unawaited(
+        _startVideoUpload(
+          moduleKey: moduleKey,
+          lesson: lesson,
+          video: video,
+          resources: result.resources,
+        ),
+      );
+      return;
+    }
 
     setState(() => _busy = true);
     try {
@@ -1198,6 +1225,183 @@ class _CourseBuilderPageState extends State<CourseBuilderPage> {
     }
   }
 
+  Future<void> _startVideoUpload({
+    required String moduleKey,
+    required CourseLesson lesson,
+    required PendingLessonVideo video,
+    required List<PendingResource> resources,
+  }) async {
+    final courseId = _draft.value.id;
+    if (courseId == null) return;
+    _uploads[lesson.key]?.token.cancel();
+    final job = _LessonUpload(
+      moduleKey: moduleKey,
+      path: video.path,
+      bytes: video.bytes,
+      sizeBytes: video.sizeBytes > 0
+          ? video.sizeBytes
+          : (video.bytes?.length ?? 0),
+      fileName: video.fileName,
+      resources: resources,
+    );
+    _uploads[lesson.key] = job;
+    if (mounted) setState(() {});
+    await _runUpload(courseId, lesson.key, job);
+  }
+
+  Future<void> _runUpload(int courseId, String key, _LessonUpload job) async {
+    final token = job.token;
+    job
+      ..started = DateTime.now()
+      ..sent = job.confirmed
+      ..total = job.sizeBytes
+      ..paused = false
+      ..failed = false;
+    if (mounted) setState(() {});
+    try {
+      final url = await widget.api.uploadLessonAsset(
+        courseId: courseId,
+        bytes: job.bytes,
+        path: job.path,
+        fileName: job.fileName,
+        cancelToken: token,
+        startAt: job.confirmed,
+        uploadId: job.uploadId,
+        onConfirmed: (confirmed) {
+          if (!mounted || token.isCancelled || _uploads[key] != job) return;
+          setState(() {
+            job.confirmed = confirmed;
+            if (job.sent < confirmed) job.sent = confirmed;
+          });
+        },
+        onProgress: (sent, total) {
+          if (!mounted || token.isCancelled || _uploads[key] != job) return;
+          setState(() {
+            job.sent = sent < job.confirmed ? job.confirmed : sent;
+            job.total = total > 0 ? total : job.sizeBytes;
+          });
+        },
+      );
+      if (!mounted || token.isCancelled || _uploads[key] != job) return;
+      await _commitUploadedLesson(courseId, key, job, url);
+    } on ApiException catch (error) {
+      if (!mounted || token.isCancelled || job.paused) return;
+      if (error.kind == ApiErrorKind.cancelled) return;
+      setState(() => job.failed = true);
+    } on Object {
+      if (!mounted || token.isCancelled || job.paused) return;
+      setState(() => job.failed = true);
+    }
+  }
+
+  Future<void> _commitUploadedLesson(
+    int courseId,
+    String key,
+    _LessonUpload job,
+    String url,
+  ) async {
+    final current = _lessonIn(job.moduleKey, key);
+    if (current == null) {
+      _uploads.remove(key);
+      return;
+    }
+    final withUrl = current.copyWith(contentUrl: url);
+    try {
+      if (withUrl.id == null) {
+        final order = _orderOf(job.moduleKey, key);
+        final section = _sectionOf(job.moduleKey);
+        final created = await widget.api.createLesson(
+          courseId: courseId,
+          lesson: withUrl,
+          order: order,
+          section: section,
+        );
+        if (!mounted || _uploads[key] != job) return;
+        _syncedOrder[key] = order;
+        _syncedSection[key] = section;
+        _replaceLessons(job.moduleKey, (lessons) {
+          return [
+            for (final row in lessons)
+              if (row.key == key) withUrl.copyWith(id: created) else row,
+          ];
+        });
+        await _attachResources(
+          courseId: courseId,
+          lessonId: created,
+          resources: job.resources,
+        );
+      } else {
+        final order = _syncedOrder[key] ?? _orderOf(job.moduleKey, key);
+        final section = _sectionOf(job.moduleKey);
+        await widget.api.updateLesson(
+          lesson: withUrl,
+          order: order,
+          section: section,
+        );
+        if (!mounted || _uploads[key] != job) return;
+        _syncedOrder[key] = order;
+        _syncedSection[key] = section;
+        _replaceLessons(job.moduleKey, (lessons) {
+          return [
+            for (final row in lessons)
+              if (row.key == key) withUrl else row,
+          ];
+        });
+        await _attachResources(
+          courseId: courseId,
+          lessonId: withUrl.id!,
+          resources: job.resources,
+        );
+      }
+    } on ApiException catch (error) {
+      if (mounted) showApiErrorSnack(context, error);
+      if (mounted) setState(() => job.failed = true);
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _uploads.remove(key));
+  }
+
+  CourseLesson? _lessonIn(String moduleKey, String lessonKey) {
+    for (final module in _draft.value.modules) {
+      if (module.key != moduleKey) continue;
+      for (final lesson in module.lessons) {
+        if (lesson.key == lessonKey) return lesson;
+      }
+    }
+    return null;
+  }
+
+  LessonUploadSnapshot? _uploadSnapshot(String lessonKey) {
+    final job = _uploads[lessonKey];
+    if (job == null) return null;
+    return LessonUploadSnapshot(
+      sent: job.sent,
+      total: job.total,
+      started: job.started,
+      paused: job.paused,
+      failed: job.failed,
+    );
+  }
+
+  void _pauseUpload(String key) {
+    final job = _uploads[key];
+    if (job == null || job.paused || job.failed) return;
+    setState(() {
+      job.paused = true;
+      job.sent = job.confirmed;
+    });
+    job.token.cancel();
+  }
+
+  void _resumeUpload(String key) {
+    final job = _uploads[key];
+    final courseId = _draft.value.id;
+    if (job == null || courseId == null) return;
+    job.token = CancelToken();
+    unawaited(_runUpload(courseId, key, job));
+  }
+
   Future<void> _editLesson(String moduleKey, CourseLesson lesson) async {
     final courseId = _draft.value.id;
     if (courseId == null) {
@@ -1208,11 +1412,6 @@ class _CourseBuilderPageState extends State<CourseBuilderPage> {
     final result = await LessonEditorSheet.show(
       context,
       initial: lesson,
-      onUpload: (bytes, fileName) => widget.api.uploadLessonAsset(
-        courseId: courseId,
-        bytes: bytes,
-        fileName: fileName,
-      ),
       onUploadResources: (files) => widget.api.uploadCourseAssets(
         courseId: courseId,
         kind: 'resource',
@@ -1227,6 +1426,30 @@ class _CourseBuilderPageState extends State<CourseBuilderPage> {
     }
 
     final edited = (result as LessonSaved).lesson;
+    final video = result.video;
+
+    if (video != null) {
+      _replaceLessons(
+        moduleKey,
+        (lessons) => [
+          for (final row in lessons) row.key == lesson.key ? edited : row,
+        ],
+      );
+      unawaited(
+        _startVideoUpload(
+          moduleKey: moduleKey,
+          lesson: edited,
+          video: video,
+          resources: result.resources,
+        ),
+      );
+      return;
+    }
+
+    final pending = _uploads[lesson.key];
+    if (pending != null && result.resources.isNotEmpty) {
+      pending.resources = [...pending.resources, ...result.resources];
+    }
 
     if (edited.id == null) {
       _replaceLessons(
@@ -1268,6 +1491,8 @@ class _CourseBuilderPageState extends State<CourseBuilderPage> {
   }
 
   Future<void> _deleteLesson(String moduleKey, CourseLesson lesson) async {
+    final job = _uploads.remove(lesson.key);
+    job?.token.cancel();
     _replaceLessons(
       moduleKey,
       (lessons) => [
@@ -1406,6 +1631,9 @@ class _CourseBuilderPageState extends State<CourseBuilderPage> {
           quizFor: (key) => _quizzes[key],
           onReorderModules: _reorderModules,
           onReorderLessons: _reorderLessons,
+          uploadFor: _uploadSnapshot,
+          onPauseUpload: _pauseUpload,
+          onResumeUpload: _resumeUpload,
         );
       case 2:
         return CoursePublishStep(
@@ -1657,6 +1885,35 @@ class _LoadFailure extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _LessonUpload {
+  _LessonUpload({
+    required this.moduleKey,
+    required this.fileName,
+    required this.sizeBytes,
+    required List<PendingResource> resources,
+    this.path,
+    this.bytes,
+  }) : resources = [...resources];
+
+  final String moduleKey;
+  final String? path;
+  final Uint8List? bytes;
+  final int sizeBytes;
+  final String fileName;
+  List<PendingResource> resources;
+  final String uploadId =
+      '${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}u';
+  CancelToken token = CancelToken();
+  int sent = 0;
+  int total = 0;
+
+  /// Bytes the server has kept. Resume starts here, not at the beginning.
+  int confirmed = 0;
+  DateTime started = DateTime.now();
+  bool paused = false;
+  bool failed = false;
 }
 
 /// The two course-level actions in the header's ⋯.

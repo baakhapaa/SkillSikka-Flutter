@@ -37,6 +37,7 @@ import 'package:skillsikka/features/bootcamp/data/bootcamp_api.dart';
 import 'package:skillsikka/features/bootcamp/presentation/bootcamp_page.dart';
 import 'package:skillsikka/features/home/data/advertisement_api.dart';
 import 'package:skillsikka/features/challenge/presentation/create_challenge_page.dart';
+import 'package:skillsikka/features/home/presentation/leaderboard_page.dart';
 import 'package:skillsikka/features/courses/data/course_builder_api.dart';
 import 'package:skillsikka/features/courses/data/course_summary.dart';
 import 'package:skillsikka/features/courses/data/my_courses_api.dart';
@@ -273,6 +274,13 @@ class _HomePageState extends State<HomePage>
                 return _buildIconButton(
                   Icons.emoji_events_outlined,
                   semanticLabel: 'Leaderboard',
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const LeaderboardPage(),
+                      ),
+                    );
+                  },
                 );
               }
               return _buildIconButton(

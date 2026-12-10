@@ -16,9 +16,7 @@ import '../data/shorts_api.dart';
 
 const _cream = Color(0xFFFAF9F6);
 const _ink = Color(0xFF111827);
-const _gray = Color(0xFF4B5563);
 const _gold = Color(0xFFE6B800);
-const _card = Color(0xFFFFF8E6);
 
 /// The upload card's limit. A larger file never leaves the phone.
 const shortVideoMaxBytes = 200 * 1024 * 1024;
@@ -148,6 +146,9 @@ class _CreateShortPageState extends State<CreateShortPage> {
   final _caption = TextEditingController();
   final _tag = TextEditingController();
   final _tags = <String>[];
+  bool _stem = false;
+  ShortTopic? _stemTopic;
+  List<ShortTopic> _stemTopics = const [];
   CourseSummary? _course;
   double _trimStart = 0;
   double _trimEnd = 1;
@@ -168,6 +169,17 @@ class _CreateShortPageState extends State<CreateShortPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _askAccess();
     });
+    _loadStemTopics();
+  }
+
+  Future<void> _loadStemTopics() async {
+    try {
+      final topics = await widget.api.stemTopics();
+      if (!mounted) return;
+      setState(() => _stemTopics = topics);
+    } on Object {
+      // The switch still shows. Saving asks for a topic when the list is empty.
+    }
   }
 
   /// The same kind of popup as the location prompt: Allow continues, Deny
@@ -205,12 +217,9 @@ class _CreateShortPageState extends State<CreateShortPage> {
       });
       return;
     }
-    // The popup is the permission. Allow opens the gallery the same way the
-    // upload card used to. A separate permission check was returning denied
-    // on this phone and leaving the card on screen.
+    setState(() => _accessMessage = null);
     await widget.requestAccess();
     if (!mounted) return;
-    setState(() => _accessMessage = null);
     await _chooseVideo();
   }
 
@@ -240,14 +249,13 @@ class _CreateShortPageState extends State<CreateShortPage> {
     final pick = await widget.pickVideo();
     if (!mounted) return;
     if (pick is GalleryDenied) {
-      setState(() {
-        _picking = false;
-        _accessMessage = 'Allow access to your videos to upload a Short.';
-      });
+      setState(() => _picking = false);
+      if (_video == null && mounted) Navigator.of(context).pop();
       return;
     }
     if (pick is! GalleryChosen) {
       setState(() => _picking = false);
+      if (_video == null && mounted) Navigator.of(context).pop();
       return;
     }
     if (pick.video.sizeBytes > shortVideoMaxBytes) {
@@ -392,6 +400,10 @@ class _CreateShortPageState extends State<CreateShortPage> {
       _snack('Add a title to continue.');
       return;
     }
+    if (_stem && _stemTopic == null) {
+      _snack('Choose a STEM topic.');
+      return;
+    }
     setState(() => _saving = true);
     try {
       final videoUrl = _videoUrl ??= await widget.api.uploadMedia(
@@ -407,6 +419,7 @@ class _CreateShortPageState extends State<CreateShortPage> {
           kind: 'cover',
         );
       }
+      final length = _player?.value.duration ?? Duration.zero;
       final id = await widget.api.saveShort(
         id: _savedId,
         title: title,
@@ -414,6 +427,10 @@ class _CreateShortPageState extends State<CreateShortPage> {
         videoUrl: videoUrl,
         thumbnailUrl: _coverUrl,
         courseId: _course?.id,
+        coverFrameSeconds: cover == null
+            ? _point(length, _coverAt).inSeconds
+            : null,
+        topicId: _stem ? _stemTopic?.id : null,
         publish: publish,
       );
       if (!mounted) return;
@@ -441,7 +458,7 @@ class _CreateShortPageState extends State<CreateShortPage> {
       case _Step.upload:
         Navigator.of(context).pop();
       case _Step.preview:
-        setState(() => _step = _Step.upload);
+        Navigator.of(context).pop();
       case _Step.details:
         setState(() => _step = _Step.preview);
       case _Step.cover:
@@ -483,70 +500,31 @@ class _CreateShortPageState extends State<CreateShortPage> {
   }
 
   Widget _upload() {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      children: [
-        GestureDetector(
-          onTap: _chooseVideo,
-          child: CustomPaint(
-            painter: const _DashedBorderPainter(),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
-              decoration: BoxDecoration(
-                color: _card,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Column(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: const BoxDecoration(
-                      color: _gold,
-                      shape: BoxShape.circle,
-                    ),
-                    child: _picking
-                        ? const Padding(
-                            padding: EdgeInsets.all(12),
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(
-                            Icons.cloud_upload_outlined,
-                            color: Colors.white,
-                            size: 22,
-                          ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Tap to upload Shorts',
-                    style: GoogleFonts.figtree(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: _ink,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '• Max 200MB each •',
-                    style: GoogleFonts.figtree(fontSize: 12, color: _gray),
-                  ),
-                ],
+    final message = _accessMessage;
+    if (message == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
+      child: Column(
+        children: [
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.figtree(fontSize: 14, color: _ink, height: 1.4),
+          ),
+          const SizedBox(height: 16),
+          TextButton(
+            onPressed: _askAccess,
+            child: Text(
+              'Try again',
+              style: GoogleFonts.figtree(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: _gold,
               ),
             ),
           ),
-        ),
-        if (_accessMessage != null) ...[
-          const SizedBox(height: 12),
-          Text(
-            _accessMessage!,
-            style: GoogleFonts.figtree(fontSize: 13, color: _ink, height: 1.4),
-          ),
         ],
-      ],
+      ),
     );
   }
 
@@ -571,15 +549,10 @@ class _CreateShortPageState extends State<CreateShortPage> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (ready)
-                    FittedBox(
-                      fit: BoxFit.cover,
-                      child: SizedBox(
-                        width: player.value.size.width,
-                        height: player.value.size.height,
-                        child: VideoPlayer(player),
-                      ),
-                    )
+                  if (player != null &&
+                      player.value.isInitialized &&
+                      !player.value.size.isEmpty)
+                    _CoverVideo(player: player)
                   else
                     Center(
                       child: Text(
@@ -822,6 +795,8 @@ class _CreateShortPageState extends State<CreateShortPage> {
           ),
         ),
         const SizedBox(height: 14),
+        _stemSwitch(),
+        const SizedBox(height: 14),
         Row(
           children: [
             Text(
@@ -851,7 +826,11 @@ class _CreateShortPageState extends State<CreateShortPage> {
         Wrap(
           spacing: 8,
           runSpacing: 8,
-          children: [for (final tag in _suggestedTags) _tagChip(tag)],
+          children: [
+            for (final tag in _suggestedTags) _tagChip(tag),
+            for (final tag in _tags)
+              if (!_suggestedTags.contains(tag)) _tagChip(tag),
+          ],
         ),
         const SizedBox(height: 16),
         const Divider(height: 1, color: Color(0xFFE5E7EB)),
@@ -945,15 +924,10 @@ class _CreateShortPageState extends State<CreateShortPage> {
                   width: double.infinity,
                   height: double.infinity,
                 )
-              else if (ready)
-                FittedBox(
-                  fit: BoxFit.cover,
-                  child: SizedBox(
-                    width: player.value.size.width,
-                    height: player.value.size.height,
-                    child: VideoPlayer(player),
-                  ),
-                ),
+              else if (player != null &&
+                  player.value.isInitialized &&
+                  !player.value.size.isEmpty)
+                _CoverVideo(player: player),
               if (editCover)
                 Positioned(
                   left: 10,
@@ -1740,10 +1714,16 @@ class _CreateShortPageState extends State<CreateShortPage> {
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: const Color(0xFFE2E8F0)),
               ),
-              child: Column(
-                children: [
-                  for (final course in courses)
-                    GestureDetector(
+              child: SizedBox(
+                height: courses.length * 48.0 > 240
+                    ? 240
+                    : courses.length * 48.0,
+                child: ListView.builder(
+                  padding: EdgeInsets.zero,
+                  itemCount: courses.length,
+                  itemBuilder: (context, index) {
+                    final course = courses[index];
+                    return GestureDetector(
                       onTap: () => setState(() {
                         _course = course;
                         _courseOpen = false;
@@ -1759,6 +1739,8 @@ class _CreateShortPageState extends State<CreateShortPage> {
                             Expanded(
                               child: Text(
                                 course.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
                                 style: GoogleFonts.figtree(
                                   fontSize: 14,
                                   color: _ink,
@@ -1770,8 +1752,9 @@ class _CreateShortPageState extends State<CreateShortPage> {
                           ],
                         ),
                       ),
-                    ),
-                ],
+                    );
+                  },
+                ),
               ),
             ),
           ],
@@ -1867,6 +1850,92 @@ class _CreateShortPageState extends State<CreateShortPage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _stemSwitch() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'STEM',
+                    style: GoogleFonts.manrope(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: _ink,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Show this short on the STEM tab',
+                    style: GoogleFonts.figtree(
+                      fontSize: 12,
+                      color: const Color(0xFF6B7280),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Switch(
+              value: _stem,
+              activeThumbColor: Colors.white,
+              activeTrackColor: _gold,
+              onChanged: (value) => setState(() {
+                _stem = value;
+                if (!value) _stemTopic = null;
+              }),
+            ),
+          ],
+        ),
+        if (_stem) ...[
+          const SizedBox(height: 8),
+          if (_stemTopics.isEmpty)
+            Text(
+              'STEM topics are not available right now.',
+              style: GoogleFonts.figtree(
+                fontSize: 12,
+                color: const Color(0xFF6B7280),
+              ),
+            )
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [for (final topic in _stemTopics) _stemChip(topic)],
+            ),
+        ],
+      ],
+    );
+  }
+
+  Widget _stemChip(ShortTopic topic) {
+    final on = _stemTopic?.id == topic.id;
+    return GestureDetector(
+      onTap: () => setState(() => _stemTopic = topic),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: on ? const Color(0x1AE6B800) : const Color(0xFFF5F3F0),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: on ? const Color(0x4DE6B800) : const Color(0xFFDBDAD7),
+          ),
+        ),
+        child: Text(
+          topic.name,
+          style: GoogleFonts.figtree(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: on ? _gold : const Color(0xFF57534E),
+          ),
+        ),
       ),
     );
   }
@@ -2293,6 +2362,54 @@ class _CreateShortPageState extends State<CreateShortPage> {
   }
 }
 
+/// Fills its box and crops the extra, laid out at the card's size.
+///
+/// The file's pixel size must not become the layout size: a [FittedBox]
+/// scales that after the fact and does not clip, so the picture paints
+/// outside the card. This is the same cover the feed uses.
+class _CoverVideo extends StatelessWidget {
+  const _CoverVideo({required this.player});
+
+  final VideoPlayerController player;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = player.value.size;
+        final maxWidth = constraints.maxWidth;
+        final maxHeight = constraints.maxHeight;
+        if (size.isEmpty ||
+            !maxWidth.isFinite ||
+            !maxHeight.isFinite ||
+            maxWidth <= 0 ||
+            maxHeight <= 0) {
+          return const SizedBox.shrink();
+        }
+        final widthScale = maxWidth / size.width;
+        final heightScale = maxHeight / size.height;
+        final scale = widthScale > heightScale ? widthScale : heightScale;
+        final width = size.width * scale;
+        final height = size.height * scale;
+        return ClipRect(
+          child: OverflowBox(
+            alignment: Alignment.center,
+            minWidth: width,
+            maxWidth: width,
+            minHeight: height,
+            maxHeight: height,
+            child: SizedBox(
+              width: width,
+              height: height,
+              child: VideoPlayer(player),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _VideoAccessDialog extends StatelessWidget {
   const _VideoAccessDialog();
 
@@ -2671,38 +2788,6 @@ class _TrimTrackPainter extends CustomPainter {
         oldDelegate.end != end ||
         oldDelegate.playhead != playhead;
   }
-}
-
-class _DashedBorderPainter extends CustomPainter {
-  const _DashedBorderPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = _gold
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4;
-    final path = Path()
-      ..addRRect(
-        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(16)),
-      );
-    const dash = 6.0;
-    const gap = 4.0;
-    for (final metric in path.computeMetrics()) {
-      var distance = 0.0;
-      while (distance < metric.length) {
-        final next = distance + dash;
-        canvas.drawPath(
-          metric.extractPath(distance, next.clamp(0, metric.length)),
-          paint,
-        );
-        distance = next + gap;
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _DashedBorderPainter oldDelegate) => false;
 }
 
 class _ShortQuestion {

@@ -146,6 +146,20 @@ class ShortsApi {
     return url.trim();
   }
 
+  /// Active learning interests that the STEM tab accepts.
+  Future<List<ShortTopic>> stemTopics() async {
+    final body = await _client.get<Object>('/learning-interests/');
+    final rows = body is List
+        ? body
+        : body is Map && body['results'] is List
+        ? body['results'] as List
+        : const [];
+    return [
+      for (final row in rows)
+        if (row is Map) ?ShortTopic.tryParse(row),
+    ].where((topic) => stemTopicSlugs.contains(topic.slug)).toList();
+  }
+
   /// Creates a short, or updates one already saved from this studio.
   ///
   /// Hashtags belong on [caption]. [courseId] is omitted when the instructor
@@ -157,6 +171,8 @@ class ShortsApi {
     required String videoUrl,
     String? thumbnailUrl,
     int? courseId,
+    int? coverFrameSeconds,
+    int? topicId,
     required bool publish,
   }) async {
     final cover = thumbnailUrl?.trim();
@@ -167,6 +183,9 @@ class ShortsApi {
       'is_published': publish,
       'thumbnail_url': ?(cover == null || cover.isEmpty ? null : cover),
       'course': ?courseId,
+      'cover_frame_seconds': ?coverFrameSeconds,
+      // Null clears a topic on a later save. Omitting it would leave the old one.
+      'topic': topicId,
     };
     final body = id == null
         ? await _client.post<Map<String, dynamic>>('/shorts/', data: data)
@@ -225,6 +244,39 @@ class SavedShortsState {
       loading: loading ?? this.loading,
       loaded: loaded ?? this.loaded,
     );
+  }
+}
+
+/// Topics the STEM feed keeps. Same slugs the server filters on.
+const stemTopicSlugs = {
+  'coding',
+  'mathematics',
+  'physics',
+  'chemistry',
+  'biology',
+  'data-science',
+  'ai-ml',
+  'web-dev',
+  'app-dev',
+  'robotics',
+  'electronics',
+};
+
+class ShortTopic {
+  const ShortTopic({required this.id, required this.name, required this.slug});
+
+  final int id;
+  final String name;
+  final String slug;
+
+  static ShortTopic? tryParse(Map row) {
+    final id = row['id'];
+    final name = row['name'];
+    final slug = row['slug'];
+    if (id is! int || name is! String || slug is! String) return null;
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return null;
+    return ShortTopic(id: id, name: trimmed, slug: slug);
   }
 }
 

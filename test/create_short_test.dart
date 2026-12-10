@@ -60,7 +60,7 @@ void main() {
     await tester.tap(find.text('Deny'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Tap to upload Shorts'), findsOneWidget);
+    expect(find.text('Tap to upload Shorts'), findsNothing);
     expect(
       find.text('Allow access to your videos to upload a Short.'),
       findsOneWidget,
@@ -178,6 +178,8 @@ class _FakeShorts extends ShortsApi {
     required String videoUrl,
     String? thumbnailUrl,
     int? courseId,
+    int? coverFrameSeconds,
+    int? topicId,
     required bool publish,
   }) async {
     saves.add(
@@ -191,4 +193,7 @@ class _FakeShorts extends ShortsApi {
     );
     return id ?? 4;
   }
+
+  @override
+  Future<List<ShortTopic>> stemTopics() async => const [];
 }

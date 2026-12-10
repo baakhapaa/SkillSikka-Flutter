@@ -124,6 +124,7 @@ class ShortComment {
     this.replyCount = 0,
     this.isLiked = false,
     this.isCreator = false,
+    this.photoUrl = '',
   });
 
   final int id;
@@ -135,6 +136,7 @@ class ShortComment {
   final int replyCount;
   final bool isLiked;
   final bool isCreator;
+  final String photoUrl;
 
   static ShortComment? tryParse(Object? row) {
     if (row is! Map) return null;
@@ -154,6 +156,7 @@ class ShortComment {
       replyCount: _int(row['reply_count']) ?? 0,
       isLiked: row['is_liked'] == true,
       isCreator: row['is_creator'] == true,
+      photoUrl: _str(row['student_photo_url']),
     );
   }
 }

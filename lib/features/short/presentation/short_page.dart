@@ -1269,6 +1269,7 @@ class _CommentsSheetState extends ConsumerState<CommentsSheet> {
       isCreator: comment.isCreator,
       isLiked: comment.isLiked,
       likeCount: comment.likeCount,
+      photoUrl: comment.photoUrl,
     );
   }
 
@@ -1671,6 +1672,7 @@ class _CommentData {
     required this.user,
     required this.text,
     required this.time,
+    this.photoUrl = '',
     this.isCreator = false,
     this.isLiked = false,
     this.likeCount = 0,
@@ -1681,6 +1683,7 @@ class _CommentData {
   final String user;
   final String text;
   final String time;
+  final String photoUrl;
   final bool isCreator;
   final bool isLiked;
   final int likeCount;
@@ -1692,6 +1695,7 @@ class _CommentData {
       user: user,
       text: text,
       time: time,
+      photoUrl: photoUrl,
       isCreator: isCreator,
       isLiked: isLiked ?? this.isLiked,
       likeCount: likeCount ?? this.likeCount,
@@ -1727,23 +1731,30 @@ class _CommentTile extends StatelessWidget {
     final initial = comment.user.trim().isEmpty
         ? '?'
         : comment.user.trim()[0].toUpperCase();
+    final photo = _mediaUrl(comment.photoUrl);
+    final hasPhoto = photo.startsWith('http') || photo.startsWith('assets/');
     return Padding(
       padding: EdgeInsets.only(left: isReply ? 46 : 0, top: 12, right: 2),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CircleAvatar(
-            radius: size / 2,
-            backgroundColor: const Color(0xFF374151),
-            child: Text(
-              initial,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: isReply ? 11 : 13,
-                fontWeight: FontWeight.w700,
+          if (hasPhoto)
+            ClipOval(
+              child: _shortImage(comment.photoUrl, width: size, height: size),
+            )
+          else
+            CircleAvatar(
+              radius: size / 2,
+              backgroundColor: const Color(0xFF374151),
+              child: Text(
+                initial,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: isReply ? 11 : 13,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
-          ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'challenge_detail_page.dart';
+
 const _bg = Color(0xFFFAF9F6);
 const _ink = Color(0xFF111827);
 const _gray = Color(0xFF4B5563);
@@ -26,27 +28,78 @@ class _ChallengesPageState extends State<ChallengesPage> {
     _ChallengeCategory(label: 'Science', icon: Icons.science_outlined),
   ];
 
-  static const _challenges = <_Challenge>[
-    _Challenge(
+  static const _featured = ChallengeDetail(
+    kind: ChallengeKind.code,
+    title: 'UI Championship #12: Glassmorphism Dashboard',
+    author: 'Shuvanga Karki',
+    rewardXp: 750,
+    playersJoined: 3410,
+    closes: 'Dec 4, 2026 · 18:00 PM',
+    difficulty: 'Featured',
+    timeLeft: '',
+    difficultyColor: Color(0xFFEF4444),
+    playersLabel: '3,410 entered',
+    instructions: [
+      'Build a responsive dashboard with frosted-glass cards, clear data visualization and polished interactions. Submit your working source code.',
+      'Build a responsive dashboard\nInclude 3+ cards, a chart and mobile layouts.',
+      'Build a runnable project\nZIP source, assets and README. Exclude node_modules and secret keys.',
+    ],
+  );
+
+  static const _challenges = <ChallengeDetail>[
+    ChallengeDetail(
+      kind: ChallengeKind.quiz,
       difficulty: 'Medium',
       timeLeft: '4h left',
       title: 'Algorithmic Speedrun: Sort & Match',
-      players: '1,240 players',
+      playersLabel: '1,240 players',
+      playersJoined: 1240,
       difficultyColor: Color(0xFFF59E0B),
+      author: 'Shuvanga Karki',
+      rewardXp: 250,
+      closes: 'Dec 2, 2026 · 18:00 PM',
+      instructions: [
+        'Think fast, sort smarter. Test your knowledge of sorting algorithms, time complexity and pattern matching in a timed quiz.',
+        'Answer all 12 questions\nSorting, complexity and pattern matching.',
+        'Finish in one attempt\n10-minute timer, taken before time runs out.',
+      ],
     ),
-    _Challenge(
+    ChallengeDetail(
+      kind: ChallengeKind.video,
       difficulty: 'Hard',
       timeLeft: '1d left',
       title: 'Vector Masterclass: Flat Landscape',
-      players: '843 players',
+      playersLabel: '843 players',
+      playersJoined: 843,
       difficultyColor: Color(0xFFEF4444),
+      author: 'Shuvanga Karki',
+      rewardXp: 500,
+      closes: 'Dec 1, 2026 · 18:00 PM',
+      instructions: [
+        'Turn simple shapes into a stunning landscape. Record your process and explain how you use color, layers and composition.',
+        'Show your creative process\nYour process over canvas, steps and final landscape.',
+        'Keep it original\nUse your own work, one video per person.',
+      ],
     ),
-    _Challenge(
+    ChallengeDetail(
+      kind: ChallengeKind.quiz,
       difficulty: 'Expert',
       timeLeft: '2d left',
       title: 'Rocket Orbit Trajectory Math',
-      players: '412 players',
+      playersLabel: '412 players',
+      playersJoined: 412,
       difficultyColor: Color(0xFF8B5CF6),
+      author: 'Shuvanga Karki',
+      rewardXp: 400,
+      closes: 'Dec 6, 2026 · 18:00 PM',
+      questions: 8,
+      minutes: 15,
+      passPercent: 70,
+      instructions: [
+        'Plot the orbit. Answer the trajectory questions before the timer ends.',
+        'Answer all 8 questions\nVelocity, gravity and orbital period.',
+        'Finish in one attempt\n15-minute timer, taken before time runs out.',
+      ],
     ),
   ];
 
@@ -56,13 +109,10 @@ class _ChallengesPageState extends State<ChallengesPage> {
     super.dispose();
   }
 
-  void _joinChallenge(_Challenge challenge) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Joined ${challenge.title}'),
-        backgroundColor: _ink,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+  void _openChallenge(ChallengeDetail challenge) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ChallengeDetailPage(challenge: challenge),
       ),
     );
   }
@@ -211,99 +261,102 @@ class _ChallengesPageState extends State<ChallengesPage> {
   }
 
   Widget _buildFeaturedChallenge() {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: Image.asset(
-              'assets/figma/challenges/featured-challenge.png',
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => Container(
-                decoration: const BoxDecoration(
+    return GestureDetector(
+      onTap: () => _openChallenge(_featured),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: Image.asset(
+                'assets/figma/challenges/featured-challenge.png',
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => Container(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFF1E1B4B), Color(0xFF4C1D95)],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [Color(0xFF1E1B4B), Color(0xFF4C1D95)],
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withValues(alpha: 0.15),
+                      Colors.black.withValues(alpha: 0.55),
+                    ],
                   ),
                 ),
               ),
             ),
-          ),
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black.withValues(alpha: 0.15),
-                    Colors.black.withValues(alpha: 0.55),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEF4444),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    'FEATURED EVENT',
-                    style: GoogleFonts.figtree(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                      letterSpacing: 0.4,
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
                     ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'UI Championship #12: Glassmorphism Dashboard',
-                  style: GoogleFonts.manrope(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                    height: 1.25,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Text(
-                      '🏆 Rs.500 Prize Pool',
-                      style: GoogleFonts.figtree(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: _yellow,
-                      ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEF4444),
+                      borderRadius: BorderRadius.circular(6),
                     ),
-                    const SizedBox(width: 16),
-                    Text(
-                      '•  3,410 entered',
+                    child: Text(
+                      'FEATURED EVENT',
                       style: GoogleFonts.figtree(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
                         color: Colors.white,
+                        letterSpacing: 0.4,
                       ),
                     ),
-                  ],
-                ),
-              ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'UI Championship #12: Glassmorphism Dashboard',
+                    style: GoogleFonts.manrope(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                      height: 1.25,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Text(
+                        '🏆 Rs.500 Prize Pool',
+                        style: GoogleFonts.figtree(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: _yellow,
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Text(
+                        '•  3,410 entered',
+                        style: GoogleFonts.figtree(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -330,7 +383,7 @@ class _ChallengesPageState extends State<ChallengesPage> {
     );
   }
 
-  Widget _buildChallengeCard(_Challenge challenge) {
+  Widget _buildChallengeCard(ChallengeDetail challenge) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -383,12 +436,12 @@ class _ChallengesPageState extends State<ChallengesPage> {
               const Icon(Icons.people_outline, size: 14, color: _gray),
               const SizedBox(width: 6),
               Text(
-                challenge.players,
+                challenge.playersLabel,
                 style: GoogleFonts.figtree(fontSize: 12, color: _gray),
               ),
               const Spacer(),
               GestureDetector(
-                onTap: () => _joinChallenge(challenge),
+                onTap: () => _openChallenge(challenge),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,
@@ -414,22 +467,6 @@ class _ChallengesPageState extends State<ChallengesPage> {
       ),
     );
   }
-}
-
-class _Challenge {
-  const _Challenge({
-    required this.difficulty,
-    required this.timeLeft,
-    required this.title,
-    required this.players,
-    required this.difficultyColor,
-  });
-
-  final String difficulty;
-  final String timeLeft;
-  final String title;
-  final String players;
-  final Color difficultyColor;
 }
 
 class _ChallengeCategory {

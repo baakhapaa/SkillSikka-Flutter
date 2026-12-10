@@ -23,6 +23,18 @@ String formatVideoPosition(Duration position) {
       : '${two(minutes)}:${two(seconds)}';
 }
 
+/// 16:9 until a controller has reported a real frame.
+///
+/// A size that is still 0, NaN, or infinite must not reach [AspectRatio]:
+/// that builds a zero box or throws. Portrait, square, and wide files keep
+/// their own ratio so the whole frame can be letterboxed.
+double safeVideoAspectRatio(double aspectRatio) {
+  if (aspectRatio.isNaN || aspectRatio.isInfinite || aspectRatio <= 0) {
+    return 16 / 9;
+  }
+  return aspectRatio;
+}
+
 /// The transport layer over a playing lecture.
 ///
 /// **Built by hand rather than with Chewie.** Chewie wraps the same
@@ -505,47 +517,53 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
       },
       child: Scaffold(
         backgroundColor: Colors.black,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            Center(
-              child: AspectRatio(
-                aspectRatio: widget.controller.value.aspectRatio <= 0
-                    ? 16 / 9
-                    : widget.controller.value.aspectRatio,
-                // `contain`, not `cover`: fullscreen is where you go to see the
-                // whole frame, so nothing may be cropped.
-                child: VideoPlayer(widget.controller),
-              ),
-            ),
-            VideoTransportControls(
-              controller: widget.controller,
-              isFullscreen: true,
-              title: widget.title,
-              onFullscreen: _leave,
-            ),
-            Positioned(
-              left: 12,
-              top: 12,
-              child: GestureDetector(
-                onTap: _leave,
-                behavior: HitTestBehavior.opaque,
-                child: Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.45),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.arrow_back,
-                    size: 19,
-                    color: Colors.white,
+        body: ValueListenableBuilder<VideoPlayerValue>(
+          valueListenable: widget.controller,
+          builder: (context, value, _) {
+            return Stack(
+              fit: StackFit.expand,
+              // The texture must stay on this page. A portrait file in a
+              // landscape window is letterboxed, not cropped and not spilled.
+              clipBehavior: Clip.hardEdge,
+              children: [
+                Center(
+                  child: AspectRatio(
+                    aspectRatio: safeVideoAspectRatio(value.aspectRatio),
+                    // `contain`, not `cover`: fullscreen is where you go to
+                    // see the whole frame, so nothing may be cropped.
+                    child: VideoPlayer(widget.controller),
                   ),
                 ),
-              ),
-            ),
-          ],
+                VideoTransportControls(
+                  controller: widget.controller,
+                  isFullscreen: true,
+                  title: widget.title,
+                  onFullscreen: _leave,
+                ),
+                Positioned(
+                  left: 12,
+                  top: 12,
+                  child: GestureDetector(
+                    onTap: _leave,
+                    behavior: HitTestBehavior.opaque,
+                    child: Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.45),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.arrow_back,
+                        size: 19,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );

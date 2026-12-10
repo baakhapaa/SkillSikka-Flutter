@@ -45,6 +45,23 @@ void main() {
     });
   });
 
+  group('safeVideoAspectRatio', () {
+    test('keeps portrait, square, and landscape frames', () {
+      expect(safeVideoAspectRatio(9 / 16), 9 / 16);
+      expect(safeVideoAspectRatio(1), 1);
+      expect(safeVideoAspectRatio(16 / 9), 16 / 9);
+      expect(safeVideoAspectRatio(21 / 9), 21 / 9);
+    });
+
+    test('a missing size falls back to 16:9', () {
+      expect(safeVideoAspectRatio(0), 16 / 9);
+      expect(safeVideoAspectRatio(-1), 16 / 9);
+      expect(safeVideoAspectRatio(double.nan), 16 / 9);
+      expect(safeVideoAspectRatio(double.infinity), 16 / 9);
+      expect(safeVideoAspectRatio(double.negativeInfinity), 16 / 9);
+    });
+  });
+
   testWidgets('the bar reports the position and offers fullscreen', (
     tester,
   ) async {

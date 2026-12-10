@@ -576,15 +576,22 @@ class _CoursePlayerPageState extends ConsumerState<CoursePlayerPage> {
         color: const Color(0xFF0B0B0B),
         child: Stack(
           fit: StackFit.expand,
+          // Cover used to scale the file's pixel size past this box, and the
+          // texture painted over the lesson list. The frame is letterboxed
+          // and clipped so portrait, square, and wide lessons stay inside.
+          clipBehavior: Clip.hardEdge,
           children: [
             if (controller != null)
-              FittedBox(
-                fit: BoxFit.cover,
-                child: SizedBox(
-                  width: controller.value.size.width,
-                  height: controller.value.size.height,
-                  child: VideoPlayer(controller),
-                ),
+              ValueListenableBuilder<VideoPlayerValue>(
+                valueListenable: controller,
+                builder: (context, value, _) {
+                  return Center(
+                    child: AspectRatio(
+                      aspectRatio: safeVideoAspectRatio(value.aspectRatio),
+                      child: VideoPlayer(controller),
+                    ),
+                  );
+                },
               )
             else
               _buildPosterOrLock(lesson),
@@ -758,15 +765,20 @@ class _CoursePlayerPageState extends ConsumerState<CoursePlayerPage> {
   /// 16:9 of the width, unless that would be taller than the room left for the
   /// playback bar and the tabs. Leaving fullscreen builds this page while the
   /// window is still landscape, and an uncapped 16:9 then overflows.
+  ///
+  /// `padding` is already 0 here: the page sits in a [SafeArea], which
+  /// consumes it. `viewPadding` is the inset that remains, so the stage plus
+  /// the bar and the tabs still fit the real screen.
   Widget _fitStage(Widget child) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         final natural = width * 9 / 16;
-        final media = MediaQuery.of(context);
+        final size = MediaQuery.sizeOf(context);
+        final insets = MediaQuery.viewPaddingOf(context);
         // Playback bar (~40) plus the Lessons / Resources / Q&A row (~46).
         const chrome = 96.0;
-        final room = media.size.height - media.padding.top - chrome;
+        final room = size.height - insets.vertical - chrome;
         final height = room > 0 ? math.min(natural, room) : natural;
         return SizedBox(width: width, height: height, child: child);
       },
